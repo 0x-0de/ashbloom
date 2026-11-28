@@ -191,6 +191,11 @@ fn get_ball_color(index: usize) Vec(f32, 3)
     return .init(.{r, g, b});
 }
 
+var simulation_should_run = true;
+var simulation_toggle = false;
+
+var simulation_step_toggle = false;
+
 pub fn main() !void
 {
     var dbg_alloc: std.heap.DebugAllocator(.{}) = .init;
@@ -244,8 +249,19 @@ pub fn main() !void
             .NewSwapchain => {}
         }
 
+        var step_sim = false;
+        if(window.get_key(glfw.KeyRight) == glfw.Press and !simulation_step_toggle)
+        {
+            step_sim = true;
+            simulation_step_toggle = true;
+        }
+        else if(window.get_key(glfw.KeyRight) == glfw.Release)
+        {
+            simulation_step_toggle = false;
+        }
+
         const physics_elapsed = glfw.getTime() - physics_timer;
-        physics_system.update(physics_elapsed);
+        if(simulation_should_run or step_sim) physics_system.update(physics_elapsed);
         physics_timer = glfw.getTime();
 
         const fb = window.get_framebuffer_size();
@@ -290,6 +306,16 @@ pub fn main() !void
         else if(window.get_mouse_button(glfw.MouseButton1) == glfw.Release)
         {
             press_toggle = false;
+        }
+
+        if(window.get_key(glfw.KeySpace) == glfw.Press and !simulation_toggle)
+        {
+            simulation_should_run = !simulation_should_run;
+            simulation_toggle = true;
+        }
+        else if(window.get_key(glfw.KeySpace) == glfw.Release)
+        {
+            simulation_toggle = false;
         }
 
         try update_descriptor_sets(swapchain.current_image_index);

@@ -1,5 +1,6 @@
 //! Implements linear algebra structures and functions: Vectors, Matrices, and calculations like matrix multiplication and the dot product of vectors.
 const std = @import("std");
+const ash = @import("ashbloom");
 
 pub const LinalgError = error
 {
@@ -41,6 +42,8 @@ pub fn Vec(comptime T: type, comptime len: u32) type
         data: [len]T,
         const Self = @This();
 
+        pub const zero: Self = .{ .data = @splat(0) };
+
         /// Adds the elements of another Vec of the same type & length to this vector.
         pub fn add(self: *Self, other: Self) void
         {
@@ -50,31 +53,12 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             }
         }
 
-        /// Subtracts the elements of another Vec of the same type & length from this vector.
-        pub fn sub(self: *Self, other: Self) void
+        /// Adds two vectors and returns the result as a new vector.
+        pub fn init_add(a: Self, b: Self) Self
         {
-            for(self.data, 0..) |_, i|
-            {
-                self.data[i] -= other.data[i];
-            }
-        }
-
-        /// Multiplies the vector by a scalar value.
-        pub fn mul(self: *Self, factor: T) void
-        {
-            for(self.data, 0..) |_, i|
-            {
-                self.data[i] *= factor;
-            }
-        }
-
-        /// Multiplies the elements of another Vec of the same type & length to this vector.
-        pub fn mul_elements(self: *Self, other: Self) void
-        {
-            for(self.data, 0..) |_, i|
-            {
-                self.data[i] *= other.data[i];
-            }
+            var r = a;
+            r.add(b);
+            return r;
         }
 
         /// Divides the vector by a scalar value.
@@ -86,6 +70,14 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             }
         }
 
+        /// Divides two vectors and returns the result as a new vector.
+        pub fn init_div(a: Self, b: T) Self
+        {
+            var r = a;
+            r.div(b);
+            return r;
+        }
+
         /// Divides the elements of another Vec of the same type & length from this vector.
         pub fn div_elements(self: *Self, other: Self) void
         {
@@ -95,11 +87,23 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             }
         }
 
-        /// Muliplies the vector by -1.
-        pub fn negate(self: *Self) void
+        /// Divides two sets of elements from two Vecs of the same type & length and returns the result.
+        pub fn init_div_elements(a: Self, b: T) Self
         {
-            const factor: T = -1;
-            self.mul(factor);
+            var r = a;
+            r.div_elements(b);
+            return r;
+        }
+
+        /// Returns true if all elements of both vectors are equal.
+        pub fn equals(self: Self, other: Self) bool
+        {
+            for(0..len) |i|
+            {
+                if(other.data[i] != self.data[i]) return false;
+            }
+
+            return true;
         }
 
         /// Initialize all members of the vector.
@@ -113,21 +117,79 @@ pub fn Vec(comptime T: type, comptime len: u32) type
         /// Initializes all members of this vector to undefined.
         pub fn init_undefined() Self
         {
-            return Self{
+            return .{
                 .data = undefined
             };
+        }
+
+        /// Initializes all members of this vector to 0.
+        pub fn init_zero() Self
+        {
+            const data: [len]T = @splat(0);
+            return .{
+                .data = data
+            };
+        }
+
+        /// Multiplies the vector by a scalar value.
+        pub fn mul(self: *Self, factor: T) void
+        {
+            for(self.data, 0..) |_, i|
+            {
+                self.data[i] *= factor;
+            }
+        }
+
+        /// Multiplies two vectors and returns the result as a new vector.
+        pub fn init_mul(a: Self, b: T) Self
+        {
+            var r = a;
+            r.mul(b);
+            return r;
+        }
+
+        /// Multiplies the elements of another Vec of the same type & length to this vector.
+        pub fn mul_elements(self: *Self, other: Self) void
+        {
+            for(self.data, 0..) |_, i|
+            {
+                self.data[i] *= other.data[i];
+            }
+        }
+
+        /// Multiplies two sets of elements from two Vecs of the same type & length and returns the result.
+        pub fn init_mul_elements(a: Self, b: T) Self
+        {
+            var r = a;
+            r.mul_elements(b);
+            return r;
+        }
+
+        /// Muliplies the vector by -1.
+        pub fn negate(self: *Self) void
+        {
+            const factor: T = -1;
+            self.mul(factor);
+        }
+        
+        /// Muliplies a vector by -1 and returns the result.
+        pub fn init_negate(v: *Self) Self
+        {
+            var r = v;
+            r.negate();
+            return r;
         }
 
         /// Prints all members of the vector.
         pub fn print(self: Self) void
         {
-            std.debug.print("(", .{});
+            ash.print_stdout("(", .{});
             for(self.data, 0..) |_, i|
             {
-                std.debug.print("{d}", .{self.data[i]});
-                if(i < self.data.len - 1) std.debug.print(", ", .{});
+                ash.print_stdout("{d}", .{self.data[i]});
+                if(i < self.data.len - 1) ash.print_stdout(", ", .{});
             }
-            std.debug.print(")\n", .{});
+            ash.print_stdout(")\n", .{});
         }
 
         pub fn length(self: Self) f64
@@ -138,6 +200,23 @@ pub fn Vec(comptime T: type, comptime len: u32) type
                 l += std.math.pow(f64, @floatCast(d), 2);
             }
             return std.math.sqrt(l);
+        }
+
+        /// Subtracts the elements of another Vec of the same type & length from this vector.
+        pub fn sub(self: *Self, other: Self) void
+        {
+            for(self.data, 0..) |_, i|
+            {
+                self.data[i] -= other.data[i];
+            }
+        }
+
+        /// Subtracts two vectors and returns the result as a new vector.
+        pub fn init_sub(a: Self, b: Self) Self
+        {
+            var r = a;
+            r.sub(b);
+            return r;
         }
     };
 }

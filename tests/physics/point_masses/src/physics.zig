@@ -19,7 +19,9 @@ pub const BodyState = struct
 pub const Particle2D = struct
 {
     state: BodyState,
+
     mass: f32,
+    radius: f32,
 
     pub const InitOptions = struct
     {
@@ -34,26 +36,21 @@ pub const Particle2D = struct
         self.state.net_force.add(force);
     }
 
-    fn find_next_position_euler(self: *Particle2D, time: f32) BodyState
+    pub fn find_next_position_euler(self: *Particle2D, time: f32) BodyState
     {
         // F = ma
-        var new_acc = self.state.net_force;
-        new_acc.div(self.mass);
+        const new_acc = self.state.net_force.init_div(self.mass);
 
-        const acc_t = new_acc;
-        var new_vel = self.state.vel;
-        new_vel.add(acc_t);
+        const new_vel = self.state.vel.init_add(new_acc);
 
-        var vel_t = new_vel;
-        vel_t.mul(time);
-        var new_pos = self.state.pos;
-        new_pos.add(vel_t);
+        const vel_t = new_vel.init_mul(time);
+        const new_pos = self.state.pos.init_add(vel_t);
 
         return .{
             .pos = new_pos,
             .vel = new_vel,
             .acc = new_acc,
-            .net_force = .init(.{0, 0})
+            .net_force = .zero
         };
     }
 
@@ -64,16 +61,11 @@ pub const Particle2D = struct
                 .pos = options.pos,
                 .vel = options.vel orelse .init(.{0, 0}),
                 .acc = options.acc orelse .init(.{0, 0}),
-                .net_force = .init(.{0, 0}),
+                .net_force = .zero,
             },
-            .mass = options.mass
+            .mass = options.mass,
+            .radius = 25,
         };
-    }
-
-    pub fn tick(self: *Particle2D, time: f32) void
-    {
-        const projected_state = self.find_next_position_euler(time);
-        self.state.pos = projected_state.pos;
     }
 };
 
@@ -124,7 +116,54 @@ pub const PhysicalSystem = struct
     {
         for(self.bodies.items) |*b|
         {
-            b.tick(self.tick_rate);
+            const current_state = b.state;
+            const projected_state = b.find_next_position_euler(self.tick_rate);
+
+            const slope_a = (projected_state.pos.data[1] - current_state.pos.data[1]) / (projected_state.pos.data[0] - current_state.pos.data[0]);
+            const intercept_a = current_state.pos.data[1] - slope_a * current_state.pos.data[0];
+
+            for(self.bodies.items) |*bb|
+            {
+                if(b == bb) continue;
+                const colliding_state = bb.state;
+                const colliding_projected_state = bb.find_next_position_euler(self.tick_rate);
+
+                const slope_b = (colliding_projected_state.pos.data[1] - colliding_state.pos.data[1]) / (colliding_projected_state.pos.data[0] - colliding_state.pos.data[0]);
+                const intercept_b = colliding_state.pos.data[1] - slope_b * colliding_state.pos.data[0];
+
+                const hit_distance = b.radius + bb.radius;
+                
+                const x_hit_1 = (hit_distance - intercept_a + intercept_b) / (slope_a - slope_b);
+                const x_hit_2 = (-hit_distance - intercept_a + intercept_b) / (slope_a - slope_b);
+
+                const y_hit_1 = slope_a * hit_distance + intercept_a - (slope_b * hit_distance + intercept_b);
+                const y_hit_2 = slope_a * -hit_distance + intercept_a - (slope_b * -hit_distance + intercept_b);
+
+                const x_hit_1_offset = (x_hit_1 - current_state.pos.data[0]) / (projected_state.pos.data[0] - current_state.pos.data[0]);
+                const x_hit_2_offset = (x_hit_2 - current_state.pos.data[0]) / (projected_state.pos.data[0] - current_state.pos.data[0]);
+                
+                const y_hit_1_offset = (y_hit_1 - current_state.pos.data[1]) / (projected_state.pos.data[1] - current_state.pos.data[1]);
+                const y_hit_2_offset = (y_hit_2 - current_state.pos.data[1]) / (projected_state.pos.data[1] - current_state.pos.data[1]);
+
+                // if(x_hit_1_offset < 0) x_hit_1_offset = 99999;
+                // if(x_hit_2_offset < 0) x_hit_2_offset = 99999;
+
+                // if(y_hit_1_offset < 0) y_hit_1_offset = 99999;
+                // if(y_hit_2_offset < 0) y_hit_2_offset = 99999;
+
+                const min_distance = @min(@min(@min(x_hit_1_offset, x_hit_2_offset), y_hit_1_offset), y_hit_2_offset);
+                // if(min_distance >= 0 and min_distance <= 1)
+
+                ash.print_stdout("Line A: y = {d}x + {d}\nLine B: y = {d}x + {d}\n", .{slope_a, intercept_a, slope_b, intercept_b});
+                ash.print_stdout("X hit points: {d}, {d}\n", .{x_hit_1, x_hit_2});
+                ash.print_stdout("Y hit points: {d}, {d}\n", .{y_hit_1, y_hit_2});
+                ash.print_stdout("Minimum distance: {d}\n", .{min_distance});
+            }
+
+            b.state.pos = projected_state.pos;
+            b.state.vel = projected_state.vel;
+            b.state.acc = projected_state.acc;
+            b.state.net_force = .zero;
         }
     }
 
