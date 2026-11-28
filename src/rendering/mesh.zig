@@ -29,17 +29,6 @@ pub const Vertex = struct
     /// Current attribute offset (**do not set this**).
     attribute_offset: u8,
 
-    /// Initializes the Vertex object, populates this structure with the information provided in `layout`.
-    pub fn init(mesh: *Mesh, memory_offset: [*]u8) !Vertex
-    {
-        return .{
-            .mesh = mesh,
-            .memory_offset = memory_offset,
-            .lid = 0,
-            .attribute_offset = 0
-        };
-    }
-
     /// Populates the next attribute of the vertex.
     pub fn add_attrib(self: *Vertex, value: anytype) VertexError!void
     {
@@ -58,6 +47,24 @@ pub const Vertex = struct
 
         self.attribute_offset += 1;
         self.lid += bytes.len;
+    }
+
+    /// Initializes the Vertex object, populates this structure with the information provided in `layout`.
+    pub fn init(mesh: *Mesh, memory_offset: [*]u8) !Vertex
+    {
+        return .{
+            .mesh = mesh,
+            .memory_offset = memory_offset,
+            .lid = 0,
+            .attribute_offset = 0
+        };
+    }
+
+    /// Resets the attribute lids, allowing you to repopulate this vertex's attributes.
+    pub fn reset(self: *Vertex) void
+    {
+        self.lid = 0;
+        self.attribute_offset = 0;
     }
 };
 
@@ -222,8 +229,7 @@ pub const Mesh = struct
         command_buffer.draw(self.num_vertices, 1);
     }
 
-    /// After finishing and finalizing a set of vertices for the mesh, it's recommended to call this function to "release" the memory associated with those vertices
-    /// and minimize unnessecary allocations. All of the vertices are fully cleared out when the mesh is built. Checks for incomplete vertices.
+    /// Verifies that the current vertices are complete. TODO: Clear vertices but retain capacity when the mesh has the static mode.
     pub fn finalize_vertices(self: *Mesh) VertexError!void
     {
         for(self.vertices.items) |v|
@@ -233,8 +239,6 @@ pub const Mesh = struct
                 return VertexError.IncompleteVertex;
             }
         }
-
-        self.vertices.clearRetainingCapacity();
     }
 };
 

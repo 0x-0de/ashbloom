@@ -1,6 +1,8 @@
 const std = @import("std");
 const ash = @import("ashbloom");
 
+const physics = @import("physics.zig");
+
 const glfw = ash.glfw;
 const vk = ash.vk;
 
@@ -206,17 +208,47 @@ pub fn main() !void
     try init_pipeline();
     defer deinit_pipeline();
 
-    var mesh: ash.rendering.Mesh = try .init(&allocator, &vk_allocator, pipeline_vi, 0, 1);
-    defer mesh.deinit();
+    var physics_system_a: physics.PhysicalSystem = try .init(&allocator, 60);
+    defer physics_system_a.deinit();
 
-    const vertices = try mesh.add_vertices(1);
+    try physics_system_a.add_body(.init(.{
+        .pos = .init(.{640, 360}),
+        .mass = 1
+    }));
+    
+    var physics_system_b: physics.PhysicalSystem = try .init(&allocator, 10);
+    defer physics_system_b.deinit();
+
+    try physics_system_b.add_body(.init(.{
+        .pos = .init(.{640, 300}),
+        .mass = 1
+    }));
+
+    var mesh_a: ash.rendering.Mesh = try .init(&allocator, &vk_allocator, pipeline_vi, 0, 1);
+    defer mesh_a.deinit();
+    
+    var mesh_b: ash.rendering.Mesh = try .init(&allocator, &vk_allocator, pipeline_vi, 0, 1);
+    defer mesh_b.deinit();
+
+    var vertices = try mesh_a.add_vertices(1);
 
     try vertices[0].add_attrib(@as([2]f32, .{640, 360}));
     try vertices[0].add_attrib(@as(f32, 25));
     try vertices[0].add_attrib(@as([3]f32, .{1, 0, 0.5}));
 
-    try mesh.finalize_vertices();
-    try mesh.build(true);
+    try mesh_a.finalize_vertices();
+    try mesh_a.build(false);
+    
+    vertices = try mesh_b.add_vertices(1);
+
+    try vertices[0].add_attrib(@as([2]f32, .{640, 360}));
+    try vertices[0].add_attrib(@as(f32, 25));
+    try vertices[0].add_attrib(@as([3]f32, .{1, 0, 0.5}));
+
+    try mesh_b.finalize_vertices();
+    try mesh_b.build(false);
+
+    var physics_timer: f64 = glfw.getTime();
 
     while(!window.should_close())
     {
@@ -229,6 +261,25 @@ pub fn main() !void
             .NoIssue => {},
             .Failure => { @panic("Failed to acquire swapchain image."); },
             .NewSwapchain => {}
+        }
+
+        const physics_elapsed = glfw.getTime() - physics_timer;
+        physics_system_a.update(physics_elapsed);
+        physics_system_b.update(physics_elapsed);
+        physics_timer = glfw.getTime();
+
+        physics_system_a.bodies.items[0].add_force(.init(.{1, 0}));
+        physics_system_b.bodies.items[0].add_force(.init(.{1, 0}));
+
+        const fb = window.get_framebuffer_size();
+
+        if(physics_system_a.bodies.items[0].state.pos.data[0] >= @as(f32, @floatFromInt(fb.width)))
+        {
+            physics_system_a.bodies.items[0].state.pos.data[0] -= @floatFromInt(fb.width);
+        }
+        if(physics_system_b.bodies.items[0].state.pos.data[0] >= @as(f32, @floatFromInt(fb.width)))
+        {
+            physics_system_b.bodies.items[0].state.pos.data[0] -= @floatFromInt(fb.width);
         }
 
         try update_descriptor_sets(swapchain.current_image_index);
@@ -399,6 +450,30 @@ pub fn main() !void
             }
         };
 
+        try vk_interface.device.queueWaitIdle(vk_queues.get(.Graphics));
+
+        for(0..mesh_a.vertices.items.len) |i|
+        {
+            mesh_a.vertices.items[i].reset();
+
+            try mesh_a.vertices.items[i].add_attrib(physics_system_a.bodies.items[i].state.pos.data);
+            try mesh_a.vertices.items[i].add_attrib(@as(f32, 25));
+            try mesh_a.vertices.items[i].add_attrib(@as([3]f32, .{1, 0, 0.5}));
+        }
+
+        try mesh_a.build(false);
+        
+        for(0..mesh_b.vertices.items.len) |i|
+        {
+            mesh_b.vertices.items[i].reset();
+
+            try mesh_b.vertices.items[i].add_attrib(physics_system_b.bodies.items[i].state.pos.data);
+            try mesh_b.vertices.items[i].add_attrib(@as(f32, 25));
+            try mesh_b.vertices.items[i].add_attrib(@as([3]f32, .{1, 0, 0.5}));
+        }
+
+        try mesh_b.build(false);
+
         const command_buffer = try swapchain.get_next_command_buffer();
 
         try command_buffer.reset();
@@ -409,8 +484,10 @@ pub fn main() !void
         command_buffer.bind_pipeline(.graphics, &pipeline);
         command_buffer.bind_descriptor_set(.graphics, &pipeline, &ds_projection.sets[swapchain.current_image_index]);
         command_buffer.set_viewport_scissor_full(swapchain.extent);
-        try mesh.bind(command_buffer);
-        mesh.draw_instances(command_buffer, 6);
+        try mesh_a.bind(command_buffer);
+        mesh_a.draw_instances(command_buffer, 6);
+        try mesh_b.bind(command_buffer);
+        mesh_b.draw_instances(command_buffer, 6);
         command_buffer.proxy.endRenderingKHR();
         try command_buffer.end_recording();
 
