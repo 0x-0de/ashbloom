@@ -78,6 +78,17 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             return r;
         }
 
+        /// Returns the dot product of this vector and another vector.
+        pub fn dot(self: Self, other: Self) f32
+        {
+            var d: T = 0;
+            for(0..len) |i|
+            {
+                d += self.data[i] * other.data[i];
+            }
+            return d;
+        }
+
         /// Divides the elements of another Vec of the same type & length from this vector.
         pub fn div_elements(self: *Self, other: Self) void
         {
@@ -114,21 +125,15 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             };
         }
 
-        /// Initializes all members of this vector to undefined.
-        pub fn init_undefined() Self
+        /// Returns the magnitude of the vector.
+        pub fn length(self: Self) f64
         {
-            return .{
-                .data = undefined
-            };
-        }
-
-        /// Initializes all members of this vector to 0.
-        pub fn init_zero() Self
-        {
-            const data: [len]T = @splat(0);
-            return .{
-                .data = data
-            };
+            var l: f64 = 0;
+            for(self.data) |d|
+            {
+                l += std.math.pow(f64, @floatCast(d), 2);
+            }
+            return std.math.sqrt(l);
         }
 
         /// Multiplies the vector by a scalar value.
@@ -171,12 +176,30 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             const factor: T = -1;
             self.mul(factor);
         }
-        
+
         /// Muliplies a vector by -1 and returns the result.
         pub fn init_negate(v: *Self) Self
         {
             var r = v;
             r.negate();
+            return r;
+        }
+
+        /// Divides this vector by its length.
+        pub fn normalize(self: *Self) Self
+        {
+            const l = self.length();
+            if(l != 0)
+            {
+                self.div(l);
+            }
+        }
+
+        /// Returns a normalized version of this vector.
+        pub fn init_normalize(v: Self) Self
+        {
+            const r = v;
+            r.normalize();
             return r;
         }
 
@@ -190,16 +213,6 @@ pub fn Vec(comptime T: type, comptime len: u32) type
                 if(i < self.data.len - 1) ash.print_stdout(", ", .{});
             }
             ash.print_stdout(")\n", .{});
-        }
-
-        pub fn length(self: Self) f64
-        {
-            var l: f64 = 0;
-            for(self.data) |d|
-            {
-                l += std.math.pow(f64, @floatCast(d), 2);
-            }
-            return std.math.sqrt(l);
         }
 
         /// Subtracts the elements of another Vec of the same type & length from this vector.
@@ -218,18 +231,24 @@ pub fn Vec(comptime T: type, comptime len: u32) type
             r.sub(b);
             return r;
         }
-    };
-}
 
-/// Calculate the dot product of two vectors.
-pub fn dot(comptime vec_type: type, comptime vec_size: u32, a: Vec(vec_type, vec_size), b: Vec(vec_type, vec_size)) vec_type
-{
-    var dot_product: vec_type = 0;
-    for(0..vec_size) |i|
-    {
-        dot_product += a.data[i] * b.data[i];
-    }
-    return dot_product;
+        /// Initializes all members of this vector to undefined.
+        pub fn init_undefined() Self
+        {
+            return .{
+                .data = undefined
+            };
+        }
+
+        /// Initializes all members of this vector to 0.
+        pub fn init_zero() Self
+        {
+            const data: [len]T = @splat(0);
+            return .{
+                .data = data
+            };
+        }
+    };
 }
 
 /// Calculate the cross product of two 3-dimensional vectors.
@@ -244,13 +263,92 @@ pub fn cross(comptime vec_type: type, a: Vec(vec_type, 3), b: Vec(vec_type, 3)) 
     return vec;
 }
 
-/// Returns a normalized version of the vector "vec".
-pub fn normalize(comptime vec_type: type, comptime vec_size: u32, vec: Vec(vec_type, vec_size)) Vec(vec_type, vec_size)
+pub fn Ray2D(comptime T: type) type
 {
-    const length = vec.length();
-    var v = vec;
-    v.div(@floatCast(length));
-    return v;
+    if(!type_is_number(T))
+    {
+        @compileError("Attempt to define Ray2D using unsupported type T [" ++ @typeName(T) ++ "].\n");
+    }
+
+    return struct
+    {
+        /// Starting point of the ray.
+        origin: Vec(T, 2),
+        /// Normalized direction of the ray.
+        direction: Vec(T, 2),
+
+        const Self = @This();
+
+        /// Returns the ray traversal distance needed to reach the x value. If the ray is always at x, or will never reach x, then returns null.
+        pub fn derive_x(self: Self, x: T) ?T
+        {
+            if(self.direction.data[0] == 0) return null;
+            return (x - self.origin.data[0]) / self.direction.data[0];
+        }
+
+        /// Returns the point where the ray meets the x value, or null if the ray will never meet that value.
+        pub fn derive_x_point(self: Self, x: T) ?Vec(T, 2)
+        {
+            const x_point: T = self.derive_x(x) orelse return null;
+            return self.traverse(x_point);
+        }
+
+        /// Returns the ray traversal distance needed to reach the y value. If the ray is always at y, or will never reach y, then returns null.
+        pub fn derive_y(self: Self, y: T) ?T
+        {
+            if(self.direction.data[1] == 0) return null;
+            return (y - self.origin.data[1]) / self.direction.data[1];
+        }
+
+        /// Returns the point where the ray meets the y value, or null if the ray will never meet that value.
+        pub fn derive_y_point(self: Self, y: T) ?Vec(T, 2)
+        {
+            const y_point: T = self.derive_y(y) orelse return null;
+            return self.traverse(y_point);
+        }
+
+        /// Initializes the ray, assuming its origin is `from` and its direction is determined by `to` - `from`.
+        pub fn init(from: Vec(T, 2), to: Vec(T, 2)) Self
+        {
+            const dir = to.init_sub(from).init_normalize();
+
+            return .{
+                .origin = from,
+                .direction = dir 
+            };
+        }
+
+        /// Returns the traversal distance along this ray where this and the other ray of this type intersect, or null if they'll never intersect.
+        pub fn intersection(self: Self, other: Self) ?T
+        {
+            const a1 = self.direction.data[0];
+            const a2 = other.direction.data[0];
+
+            const b1 = self.direction.data[1];
+            const b2 = other.direction.data[1];
+
+            const denom = (a1 * (b2 - b1) + b1 * (a1 - a2)); // If this is 0, the lines are parallel or one of the rays has no direction.
+            if(denom == 0) return null;
+
+            const c1 = -a1 * self.origin.data[0] - b1 * self.origin.data[1];
+            const c2 = -a2 * other.origin.data[0] - b2 * other.origin.data[1];
+
+            const y = (-c1 * (a1 - a2) + a1 * c1 - a1 * c2) / denom;
+            return self.derive_y(y);
+        }
+
+        pub fn intersection_point(self: Self, other: Self) ?Vec(T, 2)
+        {
+            const point: T = self.intersection(other) orelse return null;
+            return self.traverse(point);
+        }
+
+        /// Traverses the ray with signed distance `dist`, returns the point at said distance.
+        pub fn traverse(self: Self, dist: T) Vec(T, 2)
+        {
+            return self.origin.init_add(self.direction.init_mul(dist));
+        }
+    };
 }
 
 /// Returns a Matrix type, of type T, and with data of order columns x rows.
@@ -588,12 +686,11 @@ pub fn mat_look_at(allocator: *const std.mem.Allocator, pos: Vec(f32, 3), rot: V
 {
     var matrix = try Mat(f32).init(allocator, 4, 4);
 
-    var forward = rot;
-    forward.negate();
+    const forward = rot.init_negate();
     var side = cross(f32, Vec(f32, 3).init(.{0, -1, 0}), forward);
-    side = normalize(f32, 3, side);
+    side.normalize();
     var above = cross(f32, side, forward);
-    above = normalize(f32, 3, above);
+    above.normalize();
 
     for(0..3) |i|
     {
@@ -602,9 +699,9 @@ pub fn mat_look_at(allocator: *const std.mem.Allocator, pos: Vec(f32, 3), rot: V
         matrix.set(@truncate(i), 2, forward.data[i]);
     }
 
-    matrix.set(3, 0, -dot(f32, 3, pos, side));
-    matrix.set(3, 1, -dot(f32, 3, pos, above));
-    matrix.set(3, 2, -dot(f32, 3, pos, forward));
+    matrix.set(3, 0, -pos.dot(side));
+    matrix.set(3, 1, -pos.dot(above));
+    matrix.set(3, 2, -pos.dot(forward));
 
     return matrix;
 }
