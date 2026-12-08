@@ -4,7 +4,7 @@ const ash = @import("ashbloom");
 const glfw = ash.glfw;
 const vk = ash.vk;
 
-const ui = ash.ui.core;
+const ui = @import("ui.zig");
 
 var debug_required_validation_layers: [1][*:0]const u8 = .{
     "VK_LAYER_KHRONOS_validation"
@@ -154,15 +154,8 @@ pub fn main() !void
 
     glfw.windowHint(glfw.ClientAPI, glfw.NoAPI);
 
-    window = try .init(1280, 720, "Textfield test");
+    window = try .init(1280, 720, "UI rewrite test");
     defer window.destroy();
-
-    const system_fonts = try ash.utils.misc.enumerate_system_fonts(&allocator);
-
-    const names = [_][]const u8{"bahnschrift", "arial", "LiberationSans-Regular"};
-    const names_slc: []const []const u8 = &names;
-
-    const font_entry = try ash.utils.misc.search_font_entries(system_fonts, names_slc);
 
     try init_vk_interfaces();
     defer deinit_vk_interfaces();
@@ -170,34 +163,45 @@ pub fn main() !void
     var swapchain = try ash.rendering.Swapchain.init(&window, &vk_interface, &vk_allocator, vk_interface.surfaces.items[0], vk_command_pool, 1);
     defer swapchain.deinit(true);
 
-    try ui.init();
-    defer ui.deinit();
-
     app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator);
+    defer app_ui_container.deinit();
 
-    app_font = try ash.ui.Font.init(&vk_interface, &vk_allocator, font_entry.path, &app_ui_container.texture_atlas);
-    defer app_font.deinit();
-
-    for(system_fonts, 0..) |_, i|
-    {
-        system_fonts[i].deinit(&allocator);
-    }
-    allocator.free(system_fonts);
-
-    var container_resources = try ash.ui.theme_basic.init_render_instance(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
+    var container_resources = try ui.init_container_draw_resources(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
     defer container_resources.deinit(vk_interface);
-    app_ui_container.set_render_instance(container_resources);
+    app_ui_container.draw_resources = container_resources;
 
     var framebuffers_ui = try swapchain.create_framebuffers(container_resources.render_pass, &.{});
     defer framebuffers_ui.deinit(allocator);
     defer swapchain.deinit_framebuffers(framebuffers_ui);
+
+    const quad: ui.Quad = .{
+        .enabled = true,
+        .placement = .{
+            .position = .init(.{0.5, 0.5}),
+            .scale = .init(.{0.25, 0.25}),
+        },
+        .color = .init(.{1, 1, 1, 1})
+    };
+
+    const quad2: ui.Quad = .{
+        .enabled = true,
+        .placement = .{
+            .position = .init(.{1, 1}),
+            .scale = .init(.{1, 1}),
+        },
+        .color = .init(.{1, 1, 1, 1})
+    };
+
+    const quad_e = try quad.new_element(&allocator);
+    const quad2_e = try quad2.new_element(&allocator);
+
+    try quad_e.add(&allocator, quad2_e);
     
-    try init_ui_elements();
+    try app_ui_container.add(quad_e);
+    // try app_ui_container.add(quad2_e);
 
     var cur_size = window.get_framebuffer_size();
-
-    try app_ui_container.set_bounds(0, 0, @floatFromInt(cur_size.width), @floatFromInt(cur_size.height));
-    try app_ui_container.build();
+    try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)}) });
 
     while(!window.should_close())
     {
@@ -220,17 +224,7 @@ pub fn main() !void
 
         if(cur_size.width != prev_window_size.width or cur_size.height != prev_window_size.height)
         {
-            try app_ui_container.set_bounds(0, 0, @floatFromInt(cur_size.width), @floatFromInt(cur_size.height));
-        }
-
-        const container_input = window.get_ui_container_input();
-
-        try app_ui_container.update(container_input);
-
-        if(app_ui_container.signal_reset_manual_input)
-        {
-            ash.rendering.Window.reset_input_values();
-            app_ui_container.signal_reset_manual_input = false;
+            try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)})});
         }
 
         const command_buffer = try swapchain.get_next_command_buffer();
@@ -240,5 +234,4 @@ pub fn main() !void
     }
 
     try vk_interface.device.deviceWaitIdle();
-    try app_ui_container.deinit();
 }
