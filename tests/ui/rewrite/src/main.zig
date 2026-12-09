@@ -5,6 +5,7 @@ const glfw = ash.glfw;
 const vk = ash.vk;
 
 const ui = @import("ui.zig");
+const basic = @import("basic.zig");
 
 var debug_required_validation_layers: [1][*:0]const u8 = .{
     "VK_LAYER_KHRONOS_validation"
@@ -89,53 +90,6 @@ var app_ui_container: ui.Container = undefined;
 /// The application's chosen text font.
 var app_font: ash.ui.Font = undefined;
 
-fn init_ui_elements() !void
-{
-    const background = try ash.ui.theme_basic.create_quad(&allocator, .{
-        .relative_pos = .{
-            .pos_x = 0,
-            .pos_y = 0,
-            .scl_x = 1,
-            .scl_y = 1
-        },
-        .absolute_offset = .get_default(),
-        .alignment = .{
-            .x = .Left,
-            .y = .Bottom
-        }
-    }, .{0.01, 0.01, 0.05, 1});
-
-    const test_textfield = try ash.ui.theme_basic.create_textfield(&allocator, .{
-        .relative_pos = .{
-            .pos_x = 0,
-            .pos_y = 0,
-            .scl_x = 0,
-            .scl_y = 0,
-        },
-        .absolute_offset = .{
-            .pos_x = 50,
-            .pos_y = 50,
-            .scl_x = 400,
-            .scl_y = 200
-        },
-        .alignment = .{
-            .x = .Left,
-            .y = .Bottom
-        }
-    }, .{
-        .font = &app_font,
-        .text_alignment = .{
-            .x = .Left,
-            .y = .Top
-        },
-        .text_size = 36
-    });
-
-    try background.add_and_dispose(test_textfield);
-
-    try app_ui_container.add_and_dispose(background);
-}
-
 pub fn main() !void
 {
     var dba: std.heap.DebugAllocator(.{}) = .{};
@@ -166,7 +120,7 @@ pub fn main() !void
     app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator);
     defer app_ui_container.deinit();
 
-    var container_resources = try ui.init_container_draw_resources(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
+    var container_resources = try basic.init_container_draw_resources(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
     defer container_resources.deinit(vk_interface);
     app_ui_container.draw_resources = container_resources;
 
@@ -174,26 +128,22 @@ pub fn main() !void
     defer framebuffers_ui.deinit(allocator);
     defer swapchain.deinit_framebuffers(framebuffers_ui);
 
-    const quad: ui.Quad = .{
+    var quad: basic.Quad = .{
         .enabled = true,
         .placement = .{
             .position = .init(.{0.5, 0.5}),
             .scale = .init(.{0.25, 0.25}),
         },
-        .color = .init(.{1, 1, 1, 1})
-    };
-
-    const quad2: ui.Quad = .{
-        .enabled = true,
-        .placement = .{
-            .position = .init(.{1, 1}),
-            .scale = .init(.{1, 1}),
-        },
-        .color = .init(.{1, 1, 1, 1})
+        .color = .init(.{0, 1, 1, 1})
     };
 
     const quad_e = try quad.new_element(&allocator);
-    const quad2_e = try quad2.new_element(&allocator);
+
+    quad.placement.position = .init(.{1, 1});
+    quad.placement.scale = .init(.{1, 1});
+    quad.color = .init(.{1, 0, 1, 1});
+
+    const quad2_e = try quad.new_element(&allocator);
 
     try quad_e.add(&allocator, quad2_e);
     
