@@ -117,7 +117,7 @@ pub fn main() !void
     var swapchain = try ash.rendering.Swapchain.init(&window, &vk_interface, &vk_allocator, vk_interface.surfaces.items[0], vk_command_pool, 1);
     defer swapchain.deinit(true);
 
-    app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator);
+    app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator, &window);
     defer app_ui_container.deinit();
 
     var container_resources = try basic.init_container_draw_resources(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
@@ -148,10 +148,11 @@ pub fn main() !void
     try quad_e.add(&allocator, quad2_e);
     
     try app_ui_container.add(quad_e);
-    // try app_ui_container.add(quad2_e);
 
     var cur_size = window.get_framebuffer_size();
     try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)}) });
+
+    var ui_timer = glfw.getTime();
 
     while(!window.should_close())
     {
@@ -176,6 +177,10 @@ pub fn main() !void
         {
             try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)})});
         }
+
+        const ui_timer_elapsed = glfw.getTime() - ui_timer;
+        try app_ui_container.update(ui_timer_elapsed);
+        ui_timer = glfw.getTime();
 
         const command_buffer = try swapchain.get_next_command_buffer();
         try app_ui_container.draw(command_buffer, &swapchain, framebuffers_ui.items[swapchain.current_image_index]);

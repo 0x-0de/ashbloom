@@ -1,5 +1,5 @@
 #version 450
-layout(location = 0) in vec4 pos;
+layout(location = 0) in vec4 bounds;
 layout(location = 1) in vec4 col;
 
 layout(location = 0) out vec4 f_col;
@@ -24,5 +24,5 @@ void main()
 	vec2 cur_pos = positions[gl_VertexIndex];
 	f_col = col;
 
-	gl_Position = proj.projection * vec4(cur_pos * pos.zw + pos.xy, 0, 1);
+	gl_Position = proj.projection * vec4(cur_pos * bounds.zw + bounds.xy, 0, 1);
 }

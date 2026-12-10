@@ -9,6 +9,8 @@ const linalg = ash.math.linalg;
 const Vec = ash.math.linalg.Vec;
 
 const VkInterface = ash.rendering.VkInterface;
+const Window = ash.rendering.Window;
+
 const VulkanAllocator = ash.utils.VulkanAllocator;
 
 const CommandBuffer = ash.rendering.CommandBuffer;
@@ -116,7 +118,8 @@ pub const Element = struct
     {
         fn_deinit: ?*const fn(*anyopaque, *const std.mem.Allocator) void = null,
         fn_get_placement: *const fn(*anyopaque) Placement,
-        fn_get_vb_data: *const fn(*anyopaque, *Element, *const std.mem.Allocator) anyerror!?[]u8
+        fn_get_vb_data: *const fn(*anyopaque, *Element, *const std.mem.Allocator) anyerror!?[]u8,
+        fn_tick: ?*const fn(*anyopaque, Container.ElementInput) Container.ElementOutput
     };
 
     /// Adds an element to this element, making it one of this element's children.
@@ -148,6 +151,42 @@ pub const Element = struct
         allocator.destroy(e);
     }
 
+    pub fn tick(self: *Element, input: Container.ElementInput, poll: *Container.TickPoll) Container.ElementOutput
+    {
+        var output: Container.ElementOutput = .{
+            .should_rebuild = false
+        };
+
+        self.tick_loop(input, &output, poll) catch 
+        {
+            @panic("[ASH|UI|ERR] Ran out of memory during element tick!");
+        };
+
+        return output;
+    }
+
+    fn tick_loop(self: *Element, input: Container.ElementInput, output: *Container.ElementOutput, poll: *Container.TickPoll) !void
+    {
+        if(self.vtable.fn_tick != null)
+        {
+            const next_output = self.vtable.fn_tick.?(self.context.?, input);
+            if(next_output.should_rebuild)
+            {
+                output.should_rebuild = true;
+            }
+            else if(next_output.should_refresh)
+            {
+                try poll.elements_to_be_refreshed.append(input.allocator.*, self);
+            }
+        }
+
+        for(0..self.children.items.len) |i|
+        {
+            try self.children.items[i].tick_loop(input, output, poll);
+        }
+    }
+
+    /// Updates the `bounds` field of all children of this element, and all of it's children's children, and so on.
     pub fn update_children_bounds(self: *Element) void
     {
         for(self.children.items) |c|
@@ -174,6 +213,10 @@ pub const Container = struct
     draw_count: usize,
     draw_resources: ?DrawResources,
 
+    window: *Window,
+
+    tick_timer: f64,
+
     pub const DrawResources = struct
     {
         pipeline: *Pipeline,
@@ -197,6 +240,23 @@ pub const Container = struct
                 vk_interface.allocator.destroy(self.render_pass);
             }
         }
+    };
+
+    pub const ElementInput = struct
+    {
+        allocator: *const std.mem.Allocator,
+        window: *Window
+    };
+
+    pub const ElementOutput = struct
+    {
+        should_rebuild: bool = false,
+        should_refresh: bool = false
+    };
+
+    pub const TickPoll = struct
+    {
+        elements_to_be_refreshed: std.ArrayList(*Element)
     };
 
     fn get_element_tree_data(self: *Container, data: *std.ArrayList(u8), element: *Element) !void
@@ -278,9 +338,6 @@ pub const Container = struct
 
     pub fn draw(self: Container, command_buffer: *CommandBuffer, swapchain: *Swapchain, framebuffer: vk.Framebuffer) !void
     {
-        // ash.print_stdout("Draw count: {d}\n", .{self.draw_count});
-        // ash.print_stdout("Buffer size: {d}\n", .{self.draw_buffer.?.size});
-
         if(self.draw_resources == null) return;
         const dr = &self.draw_resources.?;
 
@@ -318,7 +375,7 @@ pub const Container = struct
         try swapchain.render(dr.render_queue);
     }
 
-    pub fn init(vk_interface: *VkInterface, vk_allocator: *VulkanAllocator) !Container
+    pub fn init(vk_interface: *VkInterface, vk_allocator: *VulkanAllocator, window: *Window) !Container
     {
         return .{
             .vk_interface = vk_interface,
@@ -335,13 +392,28 @@ pub const Container = struct
                 .vtable = .{
                     .fn_deinit = null,
                     .fn_get_placement = root_get_placement,
-                    .fn_get_vb_data = root_get_vb_data
+                    .fn_get_vb_data = root_get_vb_data,
+                    .fn_tick = null
                 }
             },
             .draw_buffer = null,
             .draw_resources = null,
-            .draw_count = 0
+            .draw_count = 0,
+            .window = window,
+            .tick_timer = 0
         };
+    }
+
+    pub fn refresh_elements(self: *Container, elements: std.ArrayList(*Element)) !void
+    {
+        for(elements.items) |e|
+        {
+            if(e.data_location == null) continue;
+
+            const element_data = try e.get_vb_data(self.vk_interface.allocator);
+            try self.vk_allocator.overwrite_buffer(self.draw_buffer.?, u8, element_data.?, e.data_location.?);
+            self.vk_interface.allocator.free(element_data.?);
+        }
     }
 
     pub fn remove(self: *Container, index: usize) void
@@ -353,6 +425,35 @@ pub const Container = struct
     {
         self.root.bounds = bounds;
         try self.build();
+    }
+
+    pub fn update(self: *Container, timestep: f64) !void
+    {
+        self.tick_timer += timestep;
+
+        const input: ElementInput = .{
+            .allocator = self.vk_interface.allocator,
+            .window = self.window
+        };
+
+        var poll: TickPoll = .{
+            .elements_to_be_refreshed = try .initCapacity(self.vk_interface.allocator.*, 0)
+        };
+
+        while(self.tick_timer > 1.0 / 60.0)
+        {
+            const output = self.root.tick(input, &poll);
+            self.tick_timer -= 1.0 / 60.0;
+
+            try self.refresh_elements(poll.elements_to_be_refreshed);
+
+            if(output.should_rebuild)
+            {
+                try self.build();
+            }
+        }
+
+        poll.elements_to_be_refreshed.deinit(self.vk_interface.allocator.*);
     }
 };
 
