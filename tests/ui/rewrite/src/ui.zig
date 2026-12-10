@@ -87,6 +87,8 @@ pub const Placement = struct
             pos_y -= scl_y;
         }
 
+        ash.print_stdout("Final bounds: {d}, {d} : {d}, {d}\n", .{pos_x, pos_y, scl_x, scl_y});
+
         return .{
             .position = .init(.{pos_x, pos_y}),
             .scale = .init(.{scl_x, scl_y})
@@ -167,9 +169,12 @@ pub const Element = struct
 
     fn tick_loop(self: *Element, input: Container.ElementInput, output: *Container.ElementOutput, poll: *Container.TickPoll) !void
     {
+        var in = input;
+        in.interface = self;
+
         if(self.vtable.fn_tick != null)
         {
-            const next_output = self.vtable.fn_tick.?(self.context.?, input);
+            const next_output = self.vtable.fn_tick.?(self.context.?, in);
             if(next_output.should_rebuild)
             {
                 output.should_rebuild = true;
@@ -245,7 +250,8 @@ pub const Container = struct
     pub const ElementInput = struct
     {
         allocator: *const std.mem.Allocator,
-        window: *Window
+        window: *Window,
+        interface: *Element
     };
 
     pub const ElementOutput = struct
@@ -433,15 +439,16 @@ pub const Container = struct
 
         const input: ElementInput = .{
             .allocator = self.vk_interface.allocator,
-            .window = self.window
-        };
-
-        var poll: TickPoll = .{
-            .elements_to_be_refreshed = try .initCapacity(self.vk_interface.allocator.*, 0)
+            .window = self.window,
+            .interface = undefined
         };
 
         while(self.tick_timer > 1.0 / 60.0)
         {
+            var poll: TickPoll = .{
+                .elements_to_be_refreshed = try .initCapacity(self.vk_interface.allocator.*, 0)
+            };
+
             const output = self.root.tick(input, &poll);
             self.tick_timer -= 1.0 / 60.0;
 
@@ -451,9 +458,9 @@ pub const Container = struct
             {
                 try self.build();
             }
-        }
 
-        poll.elements_to_be_refreshed.deinit(self.vk_interface.allocator.*);
+            poll.elements_to_be_refreshed.deinit(self.vk_interface.allocator.*);
+        }
     }
 };
 

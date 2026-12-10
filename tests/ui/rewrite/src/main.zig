@@ -145,9 +145,26 @@ pub fn main() !void
 
     const quad2_e = try quad.new_element(&allocator);
 
+    const button: basic.Button = .{
+        .enabled = true,
+        .active = true,
+        .placement = .{
+            .position = .init(.{0.5, 0.5}),
+            .offset = .init(.{-400, -300}),
+            .extension = .init(.{200, 100})
+        },
+        .color_idle = .init(.{0.5, 0.5, 1, 1}),
+        .color_hover = .init(.{0.7, 0.7, 1, 1}),
+        .color_press = .init(.{0.8, 0.8, 1, 1}),
+        .color_inactive = .init(.{0.75, 0.75, 0.75, 1})
+    };
+
     try quad_e.add(&allocator, quad2_e);
     
+    const button_e = try button.new_element(&allocator);
+
     try app_ui_container.add(quad_e);
+    try app_ui_container.add(button_e);
 
     var cur_size = window.get_framebuffer_size();
     try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)}) });
