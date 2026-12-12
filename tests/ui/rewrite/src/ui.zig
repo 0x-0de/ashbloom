@@ -60,39 +60,59 @@ pub const Placement = struct
         };
     };
 
-    pub fn get_bounds_from_parent(self: Placement, parent_bounds: Bounds) Bounds
+    pub fn get_draw_bounds_from_parent(self: Placement, scroll_space: ?Bounds, parent: *Element) Element.DrawBounds
     {
-        ash.print_stdout("PARENT BOUNDS: ({d}, {d}), ({d}, {d})\n", .{parent_bounds.position.data[0], parent_bounds.position.data[1], parent_bounds.scale.data[0], parent_bounds.scale.data[1]});
-        const scl_x = self.scale.data[0] * parent_bounds.scale.data[0] + self.extension.data[0];
-        const scl_y = self.scale.data[1] * parent_bounds.scale.data[1] + self.extension.data[1];
+        var draw_bounds: Element.DrawBounds = undefined;
+        const parent_bounds = parent.draw_bounds.bounds;
 
-        var pos_x = self.position.data[0] * parent_bounds.scale.data[0] + parent_bounds.position.data[0] + self.offset.data[0];
-        var pos_y = self.position.data[1] * parent_bounds.scale.data[1] + parent_bounds.position.data[1] + self.offset.data[1];
+        const placement_scl_x = self.scale.data[0] * parent_bounds.scale.data[0] + self.extension.data[0];
+        const placement_scl_y = self.scale.data[1] * parent_bounds.scale.data[1] + self.extension.data[1];
+
+        var placement_pos_x = self.position.data[0] * parent_bounds.scale.data[0] + parent_bounds.position.data[0] + self.offset.data[0];
+        var placement_pos_y = self.position.data[1] * parent_bounds.scale.data[1] + parent_bounds.position.data[1] + self.offset.data[1];
 
         if(self.alignment.x == .Center)
         {
-            pos_x -= scl_x / 2;
+            placement_pos_x -= placement_scl_x / 2;
         }
         else if(self.alignment.x == .Right)
         {
-            pos_x -= scl_x;
+            placement_pos_x -= placement_scl_x;
         }
 
         if(self.alignment.y == .Center)
         {
-            pos_y -= scl_y / 2;
+            placement_pos_y -= placement_scl_y / 2;
         }
         else if(self.alignment.y == .Top)
         {
-            pos_y -= scl_y;
+            placement_pos_y -= placement_scl_y;
         }
 
-        ash.print_stdout("Final bounds: {d}, {d} : {d}, {d}\n", .{pos_x, pos_y, scl_x, scl_y});
+        if(parent.draw_bounds.slice.scale.data[0] != 0)
+        {
+            draw_bounds.slice = parent.draw_bounds.slice;
 
-        return .{
-            .position = .init(.{pos_x, pos_y}),
-            .scale = .init(.{scl_x, scl_y})
-        };
+            draw_bounds.bounds.position = .init(.{placement_pos_x, placement_pos_y});
+            draw_bounds.bounds.scale = .init(.{placement_scl_x, placement_scl_y});
+        }
+        else if(scroll_space != null)
+        {
+            draw_bounds.slice.position = .init(.{placement_pos_x, placement_pos_y});
+            draw_bounds.slice.scale = .init(.{placement_scl_x, placement_scl_y});
+
+            draw_bounds.bounds.position = .init(.{placement_pos_x - scroll_space.?.position.data[0], placement_pos_y - scroll_space.?.position.data[1]});
+            draw_bounds.bounds.scale = .init(.{scroll_space.?.scale.data[0], scroll_space.?.scale.data[1]});
+        }
+        else
+        {
+            draw_bounds.slice = parent.draw_bounds.slice;
+
+            draw_bounds.bounds.position = .init(.{placement_pos_x, placement_pos_y});
+            draw_bounds.bounds.scale = .init(.{placement_scl_x, placement_scl_y});
+        }
+
+        return draw_bounds;
     }
 };
 
@@ -102,8 +122,10 @@ pub const Element = struct
 {
     /// Context of this interface. Only time this should be `null` is for the container's `root` element.
     context: ?*anyopaque,
-    /// Full boundaries of this element.
-    bounds: Bounds,
+    /// Full boundaries of this element. Updated automatically, do not set unless this is the root element of a container.
+    draw_bounds: DrawBounds,
+    /// Scroll space of this element.
+    scroll_space: ?Bounds,
 
     /// Parent of this element. Should only be `null` if this is a container's `root` element, or if this element hasn't been added to a container yet.
     parent: ?*Element,
@@ -115,6 +137,12 @@ pub const Element = struct
 
     /// Collection of function pointers.
     vtable: VTable,
+
+    pub const DrawBounds = struct
+    {
+        bounds: Bounds,
+        slice: Bounds
+    };
 
     pub const VTable = struct
     {
@@ -131,10 +159,48 @@ pub const Element = struct
         try self.children.append(allocator.*, element);
     }
 
+    /// Calls Placement.get_draw_bounds_from_parent on `self`. Fails if `parent` is not null.
+    pub fn get_draw_bounds(self: *Element) DrawBounds
+    {
+        const placement = self.vtable.fn_get_placement(self.context.?);
+        return placement.get_draw_bounds_from_parent(self.scroll_space, self.parent.?);
+    }
+
     /// Returns the vertex buffer data produced by this element.
     pub fn get_vb_data(self: *Element, allocator: *const std.mem.Allocator) !?[]u8
     {
         return self.vtable.fn_get_vb_data(self.context.?, self, allocator);
+    }
+
+    pub fn point_is_within_element(self: *Element, point: Vec(f32, 2)) bool
+    {
+        const bounds = self.draw_bounds;
+
+        const p_x = point.data[0];
+        const p_y = point.data[1];
+
+        const b_min_x = bounds.bounds.position.data[0];
+        const b_min_y = bounds.bounds.position.data[1];
+
+        const b_max_x = b_min_x + bounds.bounds.scale.data[0];
+        const b_max_y = b_min_y + bounds.bounds.scale.data[1];
+
+        const within_bounds = p_x >= b_min_x and p_x < b_max_x and p_y >= b_min_y and p_y < b_max_y;
+
+        var within_slice = true;
+
+        if(bounds.slice.scale.data[0] != 0 and bounds.slice.scale.data[1] != 0)
+        {
+            const s_min_x = bounds.slice.position.data[0];
+            const s_min_y = bounds.slice.position.data[1];
+
+            const s_max_x = s_min_x + bounds.slice.scale.data[0];
+            const s_max_y = s_min_y + bounds.slice.scale.data[1];
+
+            within_slice = p_x >= s_min_x and p_x < s_max_x and p_y >= s_min_y and p_y < s_max_y;
+        }
+
+        return within_bounds and within_slice;
     }
 
     /// Removes a child element (by index) from this element, and deletes it.
@@ -164,6 +230,7 @@ pub const Element = struct
             @panic("[ASH|UI|ERR] Ran out of memory during element tick!");
         };
 
+        ash.rendering.Window.reset_input_values();
         return output;
     }
 
@@ -196,9 +263,7 @@ pub const Element = struct
     {
         for(self.children.items) |c|
         {
-            const placement = c.vtable.fn_get_placement(c.context.?);
-            c.bounds = placement.get_bounds_from_parent(self.bounds);
-
+            c.draw_bounds = c.get_draw_bounds();
             c.update_children_bounds();
         }
     }
@@ -364,12 +429,12 @@ pub const Container = struct
             command_buffer.set_viewport_full(swapchain.extent);
             command_buffer.set_scissor(.{
                 .offset = .{
-                    .x = @intFromFloat(self.root.bounds.position.data[0]),
-                    .y = @intFromFloat(self.root.bounds.position.data[1])
+                    .x = @intFromFloat(self.root.draw_bounds.bounds.position.data[0]),
+                    .y = @intFromFloat(self.root.draw_bounds.bounds.position.data[1])
                 },
                 .extent = .{
-                    .width = @intFromFloat(self.root.bounds.scale.data[0]),
-                    .height = @intFromFloat(self.root.bounds.scale.data[1])
+                    .width = @intFromFloat(self.root.draw_bounds.bounds.scale.data[0]),
+                    .height = @intFromFloat(self.root.draw_bounds.bounds.scale.data[1])
                 }
             });
             command_buffer.bind_vertex_buffer(0, self.draw_buffer.?.buffer, @as(vk.DeviceSize, 0));
@@ -388,10 +453,17 @@ pub const Container = struct
             .vk_allocator = vk_allocator,
             .root = .{
                 .context = null,
-                .bounds = .{
-                    .position = .init(.{0, 0}),
-                    .scale = .init(.{0, 0})
+                .draw_bounds = .{
+                    .bounds = .{
+                        .position = .init(.{0, 0}),
+                        .scale = .init(.{0, 0})
+                    },
+                   .slice = .{
+                        .position = .init(.{0, 0}),
+                        .scale = .init(.{0, 0})
+                    }
                 },
+                .scroll_space = null,
                 .parent = null,
                 .children = try .initCapacity(vk_interface.allocator.*, 0),
                 .data_location = null,
@@ -429,7 +501,7 @@ pub const Container = struct
 
     pub fn set_bounds_and_build(self: *Container, bounds: Bounds) !void
     {
-        self.root.bounds = bounds;
+        self.root.draw_bounds.bounds = bounds;
         try self.build();
     }
 

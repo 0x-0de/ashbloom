@@ -132,25 +132,47 @@ pub fn main() !void
         .enabled = true,
         .placement = .{
             .position = .init(.{0.5, 0.5}),
-            .scale = .init(.{0.25, 0.25}),
+            .scale = .init(.{0.5, 0.5}),
+            .alignment = .{
+                .x = .Center,
+                .y = .Center
+            }
         },
-        .color = .init(.{0, 1, 1, 1})
+        .scroll_space = .init(.{1000, 1000}),
+        .color = .init(.{0.6, 0.6, 0.6, 1})
     };
 
     const quad_e = try quad.new_element(&allocator);
 
-    quad.placement.position = .init(.{1, 1});
-    quad.placement.scale = .init(.{1, 1});
-    quad.color = .init(.{1, 0, 1, 1});
+    for(0..10) |i| {
+    for(0..10) |j|
+    {
+        const x: f32 = @as(f32, @floatFromInt(i)) / 10 + 0.05;
+        const y: f32 = @as(f32, @floatFromInt(j)) / 10 + 0.05;
 
-    const quad2_e = try quad.new_element(&allocator);
+        const sub_quad: basic.Quad = .{
+            .enabled = true,
+            .placement = .{
+                .position = .init(.{x, y}),
+                .scale = .init(.{0.09, 0.09}),
+                .alignment = .{
+                    .x = .Center,
+                    .y = .Center
+                }
+            },
+            .color = .init(.{x, y, 1, 1})
+        };
+
+        const sub_quad_e = try sub_quad.new_element(&allocator);
+        try quad_e.add(&allocator, sub_quad_e);
+    }}
 
     const button: basic.Button = .{
         .enabled = true,
         .active = true,
         .placement = .{
-            .position = .init(.{0.5, 0.5}),
-            .offset = .init(.{-400, -300}),
+            .position = .init(.{0, 0}),
+            .offset = .init(.{0, 0}),
             .extension = .init(.{200, 100})
         },
         .color_idle = .init(.{0.5, 0.5, 1, 1}),
@@ -159,8 +181,6 @@ pub fn main() !void
         .color_inactive = .init(.{0.75, 0.75, 0.75, 1})
     };
 
-    try quad_e.add(&allocator, quad2_e);
-    
     const button_e = try button.new_element(&allocator);
 
     try app_ui_container.add(quad_e);
