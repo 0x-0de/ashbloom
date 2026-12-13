@@ -135,6 +135,9 @@ pub const Element = struct
     /// Used for element refreshes.
     data_location: ?usize,
 
+    /// Set to true if this element should be refreshed in the current frame.
+    should_refresh: bool = false,
+
     /// Collection of function pointers.
     vtable: VTable,
 
@@ -157,6 +160,29 @@ pub const Element = struct
     {
         element.parent = self;
         try self.children.append(allocator.*, element);
+    }
+
+    /// Returns an ArrayList of all elements descended `self`.
+    pub fn get_all_children(self: *Element, allocator: *const std.mem.Allocator) !std.ArrayList(*Element)
+    {
+        var list: std.ArrayList(*Element) = try .initCapacity(allocator.*, self.children.items.len);
+
+        for(self.children.items) |c|
+        {
+            try list.append(allocator.*, c);
+            try c.get_all_children_pass(allocator, &list);
+        }
+
+        return list;
+    }
+
+    fn get_all_children_pass(self: *Element, allocator: *const std.mem.Allocator, list: *std.ArrayList(*Element)) !void
+    {
+        for(self.children.items) |c|
+        {
+            try list.append(allocator.*, c);
+            try c.get_all_children_pass(allocator, list);
+        }
     }
 
     /// Calls Placement.get_draw_bounds_from_parent on `self`. Fails if `parent` is not null.
@@ -219,13 +245,25 @@ pub const Element = struct
         allocator.destroy(e);
     }
 
-    pub fn tick(self: *Element, input: Container.ElementInput, poll: *Container.TickPoll) Container.ElementOutput
+    pub fn set_refresh(self: *Element, include_all_children: bool) void
+    {
+        self.should_refresh = true;
+        if(include_all_children)
+        {
+            for(self.children.items) |c|
+            {
+                c.set_refresh(true);
+            }
+        }
+    }
+
+    pub fn tick(self: *Element, input: Container.ElementInput) Container.ElementOutput
     {
         var output: Container.ElementOutput = .{
             .should_rebuild = false
         };
 
-        self.tick_loop(input, &output, poll) catch 
+        self.tick_loop(input, &output) catch 
         {
             @panic("[ASH|UI|ERR] Ran out of memory during element tick!");
         };
@@ -234,7 +272,7 @@ pub const Element = struct
         return output;
     }
 
-    fn tick_loop(self: *Element, input: Container.ElementInput, output: *Container.ElementOutput, poll: *Container.TickPoll) !void
+    fn tick_loop(self: *Element, input: Container.ElementInput, output: *Container.ElementOutput) !void
     {
         var in = input;
         in.interface = self;
@@ -246,15 +284,11 @@ pub const Element = struct
             {
                 output.should_rebuild = true;
             }
-            else if(next_output.should_refresh)
-            {
-                try poll.elements_to_be_refreshed.append(input.allocator.*, self);
-            }
         }
 
         for(0..self.children.items.len) |i|
         {
-            try self.children.items[i].tick_loop(input, output, poll);
+            try self.children.items[i].tick_loop(input, output);
         }
     }
 
@@ -321,13 +355,7 @@ pub const Container = struct
 
     pub const ElementOutput = struct
     {
-        should_rebuild: bool = false,
-        should_refresh: bool = false
-    };
-
-    pub const TickPoll = struct
-    {
-        elements_to_be_refreshed: std.ArrayList(*Element)
+        should_rebuild: bool = false
     };
 
     fn get_element_tree_data(self: *Container, data: *std.ArrayList(u8), element: *Element) !void
@@ -482,15 +510,60 @@ pub const Container = struct
         };
     }
 
-    pub fn refresh_elements(self: *Container, elements: std.ArrayList(*Element)) !void
+    fn poll_element_refreshes(self: *Container, element: *Element, offsets: *std.ArrayList(usize), batches: *std.ArrayList(*std.ArrayList(u8))) !void
     {
-        for(elements.items) |e|
+        if(element.should_refresh)
         {
-            if(e.data_location == null) continue;
+            const data = try element.get_vb_data(self.vk_interface.allocator);
+            defer self.vk_interface.allocator.free(data.?);
 
-            const element_data = try e.get_vb_data(self.vk_interface.allocator);
-            try self.vk_allocator.overwrite_buffer(self.draw_buffer.?, u8, element_data.?, e.data_location.?);
-            self.vk_interface.allocator.free(element_data.?);
+            const current_offset: usize = if(offsets.items.len > 0) offsets.items[offsets.items.len - 1] + batches.items[batches.items.len - 1].items.len else std.math.maxInt(usize);
+            if(offsets.items.len > 0 and current_offset == element.data_location.?)
+            {
+                try batches.items[batches.items.len - 1].appendSlice(self.vk_interface.allocator.*, data.?);
+            }
+            else
+            {
+                try offsets.append(self.vk_interface.allocator.*, element.data_location.?);
+
+                const new_batch: *std.ArrayList(u8) = try self.vk_interface.allocator.create(std.ArrayList(u8));
+                new_batch.* = try .initCapacity(self.vk_interface.allocator.*, data.?.len);
+                new_batch.appendSliceAssumeCapacity(data.?);
+
+                try batches.append(self.vk_interface.allocator.*, new_batch);
+            }
+
+            element.should_refresh = false;
+        }
+
+        for(element.children.items) |c|
+        {
+            try self.poll_element_refreshes(c, offsets, batches);
+        }
+    }
+
+    pub fn refresh_elements(self: *Container) !void
+    {
+        var data_offsets: std.ArrayList(usize) = try .initCapacity(self.vk_interface.allocator.*, 0);
+        defer data_offsets.deinit(self.vk_interface.allocator.*);
+
+        var data_batches: std.ArrayList(*std.ArrayList(u8)) = try .initCapacity(self.vk_interface.allocator.*, 0);
+        defer data_batches.deinit(self.vk_interface.allocator.*);
+
+        try self.poll_element_refreshes(&self.root, &data_offsets, &data_batches);
+
+        for(0..data_offsets.items.len) |i|
+        {
+            const offset = data_offsets.items[i];
+            const batch = data_batches.items[i].items;
+
+            try self.vk_allocator.overwrite_buffer(self.draw_buffer.?, u8, batch, offset);
+        }
+
+        for(0..data_batches.items.len) |i|
+        {
+            data_batches.items[i].deinit(self.vk_interface.allocator.*);
+            self.vk_interface.allocator.destroy(data_batches.items[i]);
         }
     }
 
@@ -517,21 +590,17 @@ pub const Container = struct
 
         while(self.tick_timer > 1.0 / 60.0)
         {
-            var poll: TickPoll = .{
-                .elements_to_be_refreshed = try .initCapacity(self.vk_interface.allocator.*, 0)
-            };
-
-            const output = self.root.tick(input, &poll);
+            const output = self.root.tick(input);
             self.tick_timer -= 1.0 / 60.0;
 
-            try self.refresh_elements(poll.elements_to_be_refreshed);
+            self.root.update_children_bounds();
+
+            if(!output.should_rebuild) try self.refresh_elements();
 
             if(output.should_rebuild)
             {
                 try self.build();
             }
-
-            poll.elements_to_be_refreshed.deinit(self.vk_interface.allocator.*);
         }
     }
 };

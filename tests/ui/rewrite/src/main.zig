@@ -183,8 +183,57 @@ pub fn main() !void
 
     const button_e = try button.new_element(&allocator);
 
+    const checkbox: basic.Checkbox = .{
+        .enabled = true,
+        .active = true,
+        .placement = .{
+            .position = .init(.{0, 0}),
+            .offset = .init(.{10, 110}),
+            .extension = .init(.{50, 50})
+        },
+        .color_border = .init(.{1, 1, 1, 1}),
+        .color_hover = .init(.{1, 1, 1, 0.3}),
+        .color_tick = .init(.{0, 1, 1, 1}),
+        .color_inactive = .init(.{0.7, 0.7, 0.7, 1}),
+        .border_width = 5,
+        .ticked = false
+    };
+
+    const checkbox_e = try checkbox.new_element(&allocator);
+    
+    var slider: basic.Slider = .{
+        .enabled = true,
+        .active = true,
+        .placement = .{
+            .position = .init(.{0, 0}),
+            .offset = .init(.{10, 170}),
+            .extension = .init(.{100, 30})
+        },
+        .color_bar = .init(.{0.2, 0.2, 0.2, 1}),
+        .color_knob_idle = .init(.{0.5, 0.5, 0.5, 1}),
+        .color_knob_hover = .init(.{0.7, 0.7, 0.7, 1}),
+        .color_knob_press = .init(.{0.8, 0.8, 0.8, 1}),
+        .color_knob_inactive = .init(.{0.8, 0.8, 0.8, 1}),
+        .bar_thickness = 5,
+        .knob_thickness = 10,
+        .steps = 10,
+        .value = 0.5,
+        .vertical = false
+    };
+
+    const slider_horizontal_e = try slider.new_element(&allocator);
+
+    slider.placement.offset = .init(.{10, 210});
+    slider.placement.extension = .init(.{30, 100});
+    slider.vertical = true;
+
+    const slider_vertical_e = try slider.new_element(&allocator);
+
     try app_ui_container.add(quad_e);
     try app_ui_container.add(button_e);
+    try app_ui_container.add(checkbox_e);
+    try app_ui_container.add(slider_horizontal_e);
+    try app_ui_container.add(slider_vertical_e);
 
     var cur_size = window.get_framebuffer_size();
     try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)}) });
