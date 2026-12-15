@@ -30,7 +30,7 @@ const Container = ui.Container;
 const Element = ui.Element;
 const Placement = ui.Placement;
 
-const ELEMENT_SIZE =
+pub const ELEMENT_SIZE =
         @sizeOf(i32) + // draw mode
     4 * @sizeOf(f32) + // bounds
     4 * @sizeOf(f32) + // slice
@@ -292,6 +292,90 @@ pub const Image = struct
                 .fn_get_placement = ImageElement.get_placement,
                 .fn_get_vb_data = ImageElement.get_vb_data,
                 .fn_tick = ImageElement.tick
+            }
+        };
+
+        return element;
+    }
+};
+
+pub const Glyph = struct
+{
+    enabled: bool,
+
+    placement: Placement,
+    coords: Vec(f32, 4),
+
+    pub const GlyphElement = struct
+    {
+        enabled: bool,
+
+        placement: Placement,
+        coords: Vec(f32, 4),
+
+        pub fn deinit(context: *anyopaque, allocator: *const std.mem.Allocator) void
+        {
+            const self: *GlyphElement = @ptrCast(@alignCast(context));
+            allocator.destroy(self);
+        }
+
+        pub fn get_placement(context: *anyopaque) Placement
+        {
+            const self: *GlyphElement = @ptrCast(@alignCast(context));
+            return self.placement;
+        }
+
+        pub fn get_vb_data(context: *anyopaque, e: *Element, allocator: *const std.mem.Allocator) !?[]u8
+        {
+            const self: *GlyphElement = @ptrCast(@alignCast(context));
+            if(!self.enabled) return null;
+
+            var buffer = try allocator.alloc(u8, ELEMENT_SIZE);
+
+            const element_bounds = e.get_draw_bounds();
+
+            var draw_mode: i32 = 2;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
+
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
+
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
+
+            @memcpy(buffer[36..52], std.mem.asBytes(&self.coords.data));
+
+            return buffer;
+        }
+
+        pub fn tick(_: *anyopaque, _: Container.ElementInput) Container.ElementOutput
+        {
+            return .{};
+        }
+    };
+
+    pub fn new_element(self: Glyph, allocator: *const std.mem.Allocator) !*Element
+    {
+        const context = try allocator.create(GlyphElement);
+        context.* = .{
+            .enabled = self.enabled,
+            .placement = self.placement,
+            .coords = self.coords
+        };
+
+        const element = try allocator.create(Element);
+        element.* = .{
+            .context = context,
+            .draw_bounds = undefined,
+            .scroll_space = null,
+            .parent = null,
+            .children = try .initCapacity(allocator.*, 0),
+            .data_location = null,
+            .vtable = .{
+                .fn_deinit = GlyphElement.deinit,
+                .fn_get_placement = GlyphElement.get_placement,
+                .fn_get_vb_data = GlyphElement.get_vb_data,
+                .fn_tick = GlyphElement.tick
             }
         };
 

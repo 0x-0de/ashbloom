@@ -22,13 +22,18 @@ void main()
 		if(!(f_pos_t.x >= min_slice_x && f_pos_t.x < max_slice_x && f_pos_t.y >= min_slice_y && f_pos_t.y < max_slice_y)) discard;
 	}
 
+	vec4 tex_pixel = texture(tex, f_pos * f_col.zw + f_col.xy);
+
 	switch(f_draw_mode)
 	{
 		case 0:
 			color = f_col;
 			break;
 		case 1:
-			color = texture(tex, f_pos * f_col.zw + f_col.xy);
+			color = tex_pixel;
+			break;
+		case 2:
+			color = tex_pixel;
 			break;
 	}
 }

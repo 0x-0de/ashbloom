@@ -6,6 +6,7 @@ const vk = ash.vk;
 
 const ui = @import("ui.zig");
 const basic = @import("basic.zig");
+const basic_text = @import("basic_text.zig");
 
 var debug_required_validation_layers: [1][*:0]const u8 = .{
     "VK_LAYER_KHRONOS_validation"
@@ -117,12 +118,27 @@ pub fn main() !void
     var swapchain = try ash.rendering.Swapchain.init(&window, &vk_interface, &vk_allocator, vk_interface.surfaces.items[0], vk_command_pool, 1);
     defer swapchain.deinit(true);
 
+    try ash.ui.core.init();
+    defer ash.ui.core.deinit();
+
     app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator, &window);
     defer app_ui_container.deinit();
 
     var container_resources = try basic.init_container_draw_resources(&vk_interface, &vk_allocator, swapchain, app_ui_container, null, vk_queues.get(.Graphics));
     defer container_resources.deinit(vk_interface);
     app_ui_container.draw_resources = container_resources;
+
+    const system_fonts = try ash.utils.misc.enumerate_system_fonts(&allocator);
+    const selected_font_entry = try ash.utils.misc.search_font_entries(system_fonts, &.{"bahnschrift", "arial"});
+
+    var font: ash.ui.Font = try .init(&vk_interface, &vk_allocator, selected_font_entry.path, &app_ui_container.atlas);
+    defer font.deinit();
+
+    for(0..system_fonts.len) |i|
+    {
+        system_fonts[i].deinit(&allocator);
+    }
+    allocator.free(system_fonts);
 
     var framebuffers_ui = try swapchain.create_framebuffers(container_resources.render_pass, &.{});
     defer framebuffers_ui.deinit(allocator);
@@ -255,11 +271,36 @@ pub fn main() !void
 
     const slider_vertical_e = try slider.new_element(&allocator);
 
+    const text_quad: basic.Quad = .{
+        .enabled = true,
+        .placement = .{
+            .position = .init(.{0.5, 0}),
+            .scale = .init(.{0.5, 0.2}),
+        },
+        .color = .init(.{0.2, 0.17, 0.15, 1})
+    };
+
+    const text_quad_e = try text_quad.new_element(&allocator);
+
+    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello there, this is a really long string to test and see if this line wraps around or not.");
+    const text: basic_text.Text = .{
+        .enabled = true,
+        .font = &font,
+        .text = unicode,
+        .text_size = 30
+    };
+
+    const text_e = try text.new_element(&allocator);
+    unicode.deinit(allocator);
+
+    try text_quad_e.add(&allocator, text_e);
+
     try app_ui_container.add(quad_e);
     try app_ui_container.add(button_e);
     try app_ui_container.add(checkbox_e);
     try app_ui_container.add(slider_horizontal_e);
     try app_ui_container.add(slider_vertical_e);
+    try app_ui_container.add(text_quad_e);
 
     var cur_size = window.get_framebuffer_size();
     try app_ui_container.set_bounds_and_build(.{ .position = .init(.{0, 0}), .scale = .init(.{@floatFromInt(cur_size.width), @floatFromInt(cur_size.height)}) });
