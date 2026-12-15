@@ -317,9 +317,13 @@ pub const Container = struct
     draw_count: usize,
     draw_resources: ?DrawResources,
 
+    atlas: ash.utils.TextureAtlas2D,
+
     window: *Window,
 
     tick_timer: f64,
+
+    pub const ATLAS_IMAGE_SIZE = 1024;
 
     pub const DrawResources = struct
     {
@@ -399,6 +403,11 @@ pub const Container = struct
         try self.root.add(self.vk_interface.allocator, element);
     }
 
+    pub fn add_texture(self: *Container, texture: *ash.utils.Texture2D) !ash.utils.TextureAtlas2D.TextureSuballocation
+    {
+        return try self.atlas.add_texture(texture);
+    }
+
     pub fn build(self: *Container) !void
     {
         if(self.draw_buffer != null)
@@ -428,6 +437,8 @@ pub const Container = struct
         }
 
         self.root.children.deinit(self.vk_interface.allocator.*);
+
+        self.atlas.deinit();
 
         if(self.draw_buffer != null)
         {
@@ -505,6 +516,7 @@ pub const Container = struct
             .draw_buffer = null,
             .draw_resources = null,
             .draw_count = 0,
+            .atlas = try .init(vk_interface, vk_allocator, ATLAS_IMAGE_SIZE, ATLAS_IMAGE_SIZE),
             .window = window,
             .tick_timer = 0
         };

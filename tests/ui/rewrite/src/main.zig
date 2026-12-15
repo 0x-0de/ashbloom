@@ -128,6 +128,10 @@ pub fn main() !void
     defer framebuffers_ui.deinit(allocator);
     defer swapchain.deinit_framebuffers(framebuffers_ui);
 
+    var smile_tex: ash.utils.Texture2D = try .init(&vk_interface, &vk_allocator, "../../res/smile.bmp", .Subtexture);
+    const smile_sa = try app_ui_container.add_texture(&smile_tex);
+    smile_tex.deinit();
+
     var quad: basic.Quad = .{
         .enabled = true,
         .placement = .{
@@ -150,21 +154,42 @@ pub fn main() !void
         const x: f32 = @as(f32, @floatFromInt(i)) / 10 + 0.05;
         const y: f32 = @as(f32, @floatFromInt(j)) / 10 + 0.05;
 
-        const sub_quad: basic.Quad = .{
-            .enabled = true,
-            .placement = .{
-                .position = .init(.{x, y}),
-                .scale = .init(.{0.09, 0.09}),
-                .alignment = .{
-                    .x = .Center,
-                    .y = .Center
-                }
-            },
-            .color = .init(.{x, y, 1, 1})
-        };
+        if(i == 4 and j == 4)
+        {
+            const sub_quad: basic.Image = .{
+                .enabled = true,
+                .placement = .{
+                    .position = .init(.{x, y}),
+                    .scale = .init(.{0.09, 0.09}),
+                    .alignment = .{
+                        .x = .Center,
+                        .y = .Center
+                    }
+                },
+                .coords = .init(.{smile_sa.pos_x, smile_sa.pos_y, smile_sa.scl_x, smile_sa.scl_y})
+            };
 
-        const sub_quad_e = try sub_quad.new_element(&allocator);
-        try quad_e.add(&allocator, sub_quad_e);
+            const sub_quad_e = try sub_quad.new_element(&allocator);
+            try quad_e.add(&allocator, sub_quad_e);
+        }
+        else
+        {
+            const sub_quad: basic.Quad = .{
+                .enabled = true,
+                .placement = .{
+                    .position = .init(.{x, y}),
+                    .scale = .init(.{0.09, 0.09}),
+                    .alignment = .{
+                        .x = .Center,
+                        .y = .Center
+                    }
+                },
+                .color = .init(.{x, y, 1, 1})
+            };
+
+            const sub_quad_e = try sub_quad.new_element(&allocator);
+            try quad_e.add(&allocator, sub_quad_e);
+        }
     }}
 
     const button: basic.Button = .{
@@ -200,7 +225,7 @@ pub fn main() !void
     };
 
     const checkbox_e = try checkbox.new_element(&allocator);
-    
+
     var slider: basic.Slider = .{
         .enabled = true,
         .active = true,
@@ -216,7 +241,7 @@ pub fn main() !void
         .color_knob_inactive = .init(.{0.8, 0.8, 0.8, 1}),
         .bar_thickness = 5,
         .knob_thickness = 10,
-        .steps = 10,
+        .steps = 0,
         .value = 0.5,
         .vertical = false
     };
@@ -225,6 +250,7 @@ pub fn main() !void
 
     slider.placement.offset = .init(.{10, 210});
     slider.placement.extension = .init(.{30, 100});
+    slider.steps = 5;
     slider.vertical = true;
 
     const slider_vertical_e = try slider.new_element(&allocator);

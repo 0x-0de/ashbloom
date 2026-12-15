@@ -31,9 +31,10 @@ const Element = ui.Element;
 const Placement = ui.Placement;
 
 const ELEMENT_SIZE =
+        @sizeOf(i32) + // draw mode
     4 * @sizeOf(f32) + // bounds
     4 * @sizeOf(f32) + // slice
-    4 * @sizeOf(f32)   // col
+    4 * @sizeOf(f32)   // coords
 ;
 
 pub fn default_scroll_input(element_input: Container.ElementInput, container_input: ContainerInputData, target_offset: *Vec(f32, 2)) void
@@ -134,20 +135,16 @@ pub const Quad = struct
 
             const element_bounds = e.get_draw_bounds();
 
-            @memcpy(buffer[0..4], std.mem.asBytes(&element_bounds.bounds.position.data[0]));
-            @memcpy(buffer[4..8], std.mem.asBytes(&element_bounds.bounds.position.data[1]));
-            @memcpy(buffer[8..12], std.mem.asBytes(&element_bounds.bounds.scale.data[0]));
-            @memcpy(buffer[12..16], std.mem.asBytes(&element_bounds.bounds.scale.data[1]));
+            var draw_mode: i32 = 0;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
 
-            @memcpy(buffer[16..20], std.mem.asBytes(&element_bounds.slice.position.data[0]));
-            @memcpy(buffer[20..24], std.mem.asBytes(&element_bounds.slice.position.data[1]));
-            @memcpy(buffer[24..28], std.mem.asBytes(&element_bounds.slice.scale.data[0]));
-            @memcpy(buffer[28..32], std.mem.asBytes(&element_bounds.slice.scale.data[1]));
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
 
-            @memcpy(buffer[32..36], std.mem.asBytes(&self.color.data[0]));
-            @memcpy(buffer[36..40], std.mem.asBytes(&self.color.data[1]));
-            @memcpy(buffer[40..44], std.mem.asBytes(&self.color.data[2]));
-            @memcpy(buffer[44..48], std.mem.asBytes(&self.color.data[3]));
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
+
+            @memcpy(buffer[36..52], std.mem.asBytes(&self.color.data));
 
             return buffer;
         }
@@ -193,6 +190,108 @@ pub const Quad = struct
                 .fn_get_placement = QuadElement.get_placement,
                 .fn_get_vb_data = QuadElement.get_vb_data,
                 .fn_tick = QuadElement.tick
+            }
+        };
+
+        return element;
+    }
+};
+
+pub const Image = struct
+{
+    enabled: bool,
+
+    placement: Placement,
+    scroll_space: Vec(f32, 2) = .init(.{0, 0}),
+
+    coords: Vec(f32, 4),
+
+    pub const ImageElement = struct
+    {
+        enabled: bool,
+
+        placement: Placement,
+        scroll_space: Bounds,
+        scroll_target_offset: Vec(f32, 2),
+
+        coords: Vec(f32, 4),
+
+        pub fn deinit(context: *anyopaque, allocator: *const std.mem.Allocator) void
+        {
+            const self: *ImageElement = @ptrCast(@alignCast(context));
+            allocator.destroy(self);
+        }
+
+        pub fn get_placement(context: *anyopaque) Placement
+        {
+            const self: *ImageElement = @ptrCast(@alignCast(context));
+            return self.placement;
+        }
+
+        pub fn get_vb_data(context: *anyopaque, e: *Element, allocator: *const std.mem.Allocator) !?[]u8
+        {
+            const self: *ImageElement = @ptrCast(@alignCast(context));
+            if(!self.enabled) return null;
+
+            var buffer = try allocator.alloc(u8, ELEMENT_SIZE);
+
+            const element_bounds = e.get_draw_bounds();
+
+            var draw_mode: i32 = 1;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
+
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
+
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
+
+            @memcpy(buffer[36..52], std.mem.asBytes(&self.coords.data));
+
+            return buffer;
+        }
+
+        pub fn tick(context: *anyopaque, input: Container.ElementInput) Container.ElementOutput
+        {
+            if(input.interface.scroll_space != null)
+            {
+                const self: *ImageElement = @ptrCast(@alignCast(context));
+
+                const container_input = input.window.get_ui_container_input();
+                default_scroll_input(input, container_input, &self.scroll_target_offset);
+            }
+
+            return .{};
+        }
+    };
+
+    pub fn new_element(self: Image, allocator: *const std.mem.Allocator) !*Element
+    {
+        const context = try allocator.create(ImageElement);
+        context.* = .{
+            .enabled = self.enabled,
+            .placement = self.placement,
+            .scroll_space = .{
+                .position = .init(.{0, 0}),
+                .scale = self.scroll_space
+            },
+            .scroll_target_offset = .init(.{0, 0}),
+            .coords = self.coords
+        };
+
+        const element = try allocator.create(Element);
+        element.* = .{
+            .context = context,
+            .draw_bounds = undefined,
+            .scroll_space = if(self.scroll_space.data[0] == 0) null else context.scroll_space,
+            .parent = null,
+            .children = try .initCapacity(allocator.*, 0),
+            .data_location = null,
+            .vtable = .{
+                .fn_deinit = ImageElement.deinit,
+                .fn_get_placement = ImageElement.get_placement,
+                .fn_get_vb_data = ImageElement.get_vb_data,
+                .fn_tick = ImageElement.tick
             }
         };
 
@@ -247,15 +346,14 @@ pub const Button = struct
 
             const element_bounds = e.get_draw_bounds();
 
-            @memcpy(buffer[0..4], std.mem.asBytes(&element_bounds.bounds.position.data[0]));
-            @memcpy(buffer[4..8], std.mem.asBytes(&element_bounds.bounds.position.data[1]));
-            @memcpy(buffer[8..12], std.mem.asBytes(&element_bounds.bounds.scale.data[0]));
-            @memcpy(buffer[12..16], std.mem.asBytes(&element_bounds.bounds.scale.data[1]));
+            var draw_mode: i32 = 0;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
 
-            @memcpy(buffer[16..20], std.mem.asBytes(&element_bounds.slice.position.data[0]));
-            @memcpy(buffer[20..24], std.mem.asBytes(&element_bounds.slice.position.data[1]));
-            @memcpy(buffer[24..28], std.mem.asBytes(&element_bounds.slice.scale.data[0]));
-            @memcpy(buffer[28..32], std.mem.asBytes(&element_bounds.slice.scale.data[1]));
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
+
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
 
             var color = switch(self.target_mode)
             {
@@ -265,10 +363,7 @@ pub const Button = struct
                 else => self.color_inactive
             };
 
-            @memcpy(buffer[32..36], std.mem.asBytes(&color.data[0]));
-            @memcpy(buffer[36..40], std.mem.asBytes(&color.data[1]));
-            @memcpy(buffer[40..44], std.mem.asBytes(&color.data[2]));
-            @memcpy(buffer[44..48], std.mem.asBytes(&color.data[3]));
+            @memcpy(buffer[36..52], std.mem.asBytes(&color.data));
 
             return buffer;
         }
@@ -401,22 +496,17 @@ pub const Checkbox = struct
 
             const element_bounds = e.get_draw_bounds();
 
-            @memcpy(buffer[0..4], std.mem.asBytes(&element_bounds.bounds.position.data[0]));
-            @memcpy(buffer[4..8], std.mem.asBytes(&element_bounds.bounds.position.data[1]));
-            @memcpy(buffer[8..12], std.mem.asBytes(&element_bounds.bounds.scale.data[0]));
-            @memcpy(buffer[12..16], std.mem.asBytes(&element_bounds.bounds.scale.data[1]));
+            var draw_mode: i32 = 0;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
 
-            @memcpy(buffer[16..20], std.mem.asBytes(&element_bounds.slice.position.data[0]));
-            @memcpy(buffer[20..24], std.mem.asBytes(&element_bounds.slice.position.data[1]));
-            @memcpy(buffer[24..28], std.mem.asBytes(&element_bounds.slice.scale.data[0]));
-            @memcpy(buffer[28..32], std.mem.asBytes(&element_bounds.slice.scale.data[1]));
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
+
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
 
             const color_invisible: Vec(f32, 4) = .init(.{0, 0, 0, 0});
-
-            @memcpy(buffer[32..36], std.mem.asBytes(&color_invisible.data[0]));
-            @memcpy(buffer[36..40], std.mem.asBytes(&color_invisible.data[1]));
-            @memcpy(buffer[40..44], std.mem.asBytes(&color_invisible.data[2]));
-            @memcpy(buffer[44..48], std.mem.asBytes(&color_invisible.data[3]));
+            @memcpy(buffer[36..52], std.mem.asBytes(&color_invisible.data));
 
             return buffer;
         }
@@ -643,22 +733,17 @@ pub const Slider = struct
 
             const element_bounds = e.get_draw_bounds();
 
-            @memcpy(buffer[0..4], std.mem.asBytes(&element_bounds.bounds.position.data[0]));
-            @memcpy(buffer[4..8], std.mem.asBytes(&element_bounds.bounds.position.data[1]));
-            @memcpy(buffer[8..12], std.mem.asBytes(&element_bounds.bounds.scale.data[0]));
-            @memcpy(buffer[12..16], std.mem.asBytes(&element_bounds.bounds.scale.data[1]));
+            var draw_mode: i32 = 0;
+            @memcpy(buffer[0..4], std.mem.asBytes(&draw_mode));
 
-            @memcpy(buffer[16..20], std.mem.asBytes(&element_bounds.slice.position.data[0]));
-            @memcpy(buffer[20..24], std.mem.asBytes(&element_bounds.slice.position.data[1]));
-            @memcpy(buffer[24..28], std.mem.asBytes(&element_bounds.slice.scale.data[0]));
-            @memcpy(buffer[28..32], std.mem.asBytes(&element_bounds.slice.scale.data[1]));
+            @memcpy(buffer[4..12], std.mem.asBytes(&element_bounds.bounds.position.data));
+            @memcpy(buffer[12..20], std.mem.asBytes(&element_bounds.bounds.scale.data));
+
+            @memcpy(buffer[20..28], std.mem.asBytes(&element_bounds.slice.position.data));
+            @memcpy(buffer[28..36], std.mem.asBytes(&element_bounds.slice.scale.data));
 
             const color_invisible: Vec(f32, 4) = .init(.{0, 0, 0, 0});
-
-            @memcpy(buffer[32..36], std.mem.asBytes(&color_invisible.data[0]));
-            @memcpy(buffer[36..40], std.mem.asBytes(&color_invisible.data[1]));
-            @memcpy(buffer[40..44], std.mem.asBytes(&color_invisible.data[2]));
-            @memcpy(buffer[44..48], std.mem.asBytes(&color_invisible.data[3]));
+            @memcpy(buffer[36..52], std.mem.asBytes(&color_invisible.data));
 
             return buffer;
         }
@@ -912,7 +997,7 @@ pub fn init_basic_render_pass(vk_interface: *VkInterface, swapchain: Swapchain) 
     return ui_render_pass;
 }
 
-fn init_basic_pipeline_descriptor_set(vk_interface: *VkInterface, vk_allocator: *VulkanAllocator, swapchain: Swapchain, _: Container) !*PipelineDescriptorSet
+fn init_basic_pipeline_descriptor_set(vk_interface: *VkInterface, vk_allocator: *VulkanAllocator, swapchain: Swapchain, container: Container) !*PipelineDescriptorSet
 {
     var ui_descriptor_set = try vk_interface.allocator.create(PipelineDescriptorSet);
     ui_descriptor_set.* = try .init(vk_interface, vk_allocator, @truncate(swapchain.image_count));
@@ -925,6 +1010,19 @@ fn init_basic_pipeline_descriptor_set(vk_interface: *VkInterface, vk_allocator: 
         },
         .info = .{ .buffer = .{
             .buffer_size = 16 * @sizeOf(f32)
+        }}
+    });
+
+    try ui_descriptor_set.add_binding(.{
+        .binding_index = 1,
+        .type = .combined_image_sampler,
+        .shader_stage = .{
+            .fragment = true
+        },
+        .info = .{ .image = .{
+            .image_layout = .shader_read_only_optimal,
+            .image_view = container.atlas.image_view,
+            .image_sampler = container.atlas.sampler
         }}
     });
 
@@ -941,9 +1039,10 @@ fn init_basic_pipeline(vk_interface: *VkInterface, descriptor_set: PipelineDescr
     var pvi = try pipeline.PipelineVertexInput.init(vk_interface.allocator);
     defer pvi.deinit();
 
-    try pvi.add_attribute(0, 0, vk.Format.r32g32b32a32_sfloat, 0);
-    try pvi.add_attribute(0, 1, vk.Format.r32g32b32a32_sfloat, 4 * @sizeOf(f32));
-    try pvi.add_attribute(0, 2, vk.Format.r32g32b32a32_sfloat, 8 * @sizeOf(f32));
+    try pvi.add_attribute(0, 0, vk.Format.r32_sint, 0);
+    try pvi.add_attribute(0, 1, vk.Format.r32g32b32a32_sfloat, 1 * @sizeOf(f32));
+    try pvi.add_attribute(0, 2, vk.Format.r32g32b32a32_sfloat, 5 * @sizeOf(f32));
+    try pvi.add_attribute(0, 3, vk.Format.r32g32b32a32_sfloat, 9 * @sizeOf(f32));
 
     try pvi.build(0, vk.VertexInputRate.instance);
 

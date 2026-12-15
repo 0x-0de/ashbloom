@@ -75,7 +75,49 @@ pub fn load_bmp_image(allocator: *const std.mem.Allocator, path: [*:0]const u8, 
 
     try file_reader.seekTo(data_offset);
 
-    return try file_reader.interface.allocRemaining(allocator.*, .unlimited);
+    var image_data = try file_reader.interface.allocRemaining(allocator.*, .unlimited);
+
+    const bytes_per_pixel = bit_depth / 8;
+    std.debug.assert(bytes_per_pixel > 0 and bytes_per_pixel <= 4);
+
+    var pixel_offset: usize = 0;
+
+    while(pixel_offset < image_data.len) : (pixel_offset += bytes_per_pixel)
+    {
+        switch(bytes_per_pixel)
+        {
+            1 => {},
+            2 => {
+                const v_a = image_data[pixel_offset    ];
+                const v_b = image_data[pixel_offset + 1];
+
+                image_data[pixel_offset    ] = v_b;
+                image_data[pixel_offset + 1] = v_a;
+            },
+            3 => {
+                const v_a = image_data[pixel_offset    ];
+                const v_b = image_data[pixel_offset + 1];
+                const v_c = image_data[pixel_offset + 2];
+
+                image_data[pixel_offset    ] = v_c;
+                image_data[pixel_offset + 1] = v_b;
+                image_data[pixel_offset + 2] = v_a;
+            },
+            else => {
+                const v_a = image_data[pixel_offset    ];
+                const v_b = image_data[pixel_offset + 1];
+                const v_c = image_data[pixel_offset + 2];
+                const v_d = image_data[pixel_offset + 3];
+
+                image_data[pixel_offset    ] = v_c;
+                image_data[pixel_offset + 1] = v_b;
+                image_data[pixel_offset + 2] = v_a;
+                image_data[pixel_offset + 3] = v_d;
+            }
+        }
+    }
+
+    return image_data;
 }
 
 /// Creates an image view using a 2D image.
