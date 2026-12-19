@@ -20,6 +20,11 @@ pub const ma = @import("miniaudio");
 pub const minimp3 = @import("minimp3");
 /// stb_vorbis (custom bindings)
 pub const stb_vorbis = @import("stb_vorbis");
+/// FreeType import.
+pub const freetype = @import("freetype");
+
+/// FreeType library instance. init() must be called before this is accessed.
+pub var ft: freetype.FT_Library = undefined;
 
 /// Contains everything related to audio input and output. Allows you to record and play audio from a selected input and output.
 pub const audio = struct
@@ -386,8 +391,11 @@ var stdout_writer: std.Io.File.Writer = undefined;
 var stdout: *std.Io.Writer = undefined;
 
 /// Deinitializes the base and graphical faculties of the ashbloom framework, and all its dependencies (including GLFW).
-pub fn deinit() void
+pub fn deinit(allocator: *const std.mem.Allocator) void
 {
+    _ = freetype.FT_Done_FreeType(ft);
+
+    rendering.window.deinit_manager(allocator);
     glfw.terminate();
 }
 
@@ -401,6 +409,13 @@ pub fn init(allocator: *const std.mem.Allocator) !void
     try glfw.init();
 
     glfw.windowHint(glfw.ClientAPI, glfw.NoAPI);
+    try rendering.window.init_manager(allocator);
+
+    const err = freetype.FT_Init_FreeType(&ft);
+    if(err != 0)
+    {
+        @panic("Error initializing FreeType library.\n");
+    }
 }
 
 /// Prints to the standard output. Useful since Zig's `std.debug.print` prints to stderr. Ashbloom inits its own instance of stdout().writer so this is just a shortcut.
@@ -472,20 +487,20 @@ comptime
     _ = utils.TextureAtlas2D;
     _ = utils.VulkanAllocator;
 
-    _ = ui.core;
-    _ = ui.font;
-    _ = ui.layouts;
-    _ = ui.theme_basic;
+    // _ = ui.core;
+    // _ = ui.font;
+    // _ = ui.layouts;
+    // _ = ui.theme_basic;
 
-    _ = ui.Alignment;
-    _ = ui.Bounds;
-    _ = ui.Container;
-    _ = ui.ContainerInputData;
-    _ = ui.ContainerRendering;
-    _ = ui.Element;
-    _ = ui.ElementCallback;
-    _ = ui.Font;
-    _ = ui.FontCharacter;
+    // _ = ui.Alignment;
+    // _ = ui.Bounds;
+    // _ = ui.Container;
+    // _ = ui.ContainerInputData;
+    // _ = ui.ContainerRendering;
+    // _ = ui.Element;
+    // _ = ui.ElementCallback;
+    // _ = ui.Font;
+    // _ = ui.FontCharacter;
 
     _ = deinit;
     _ = init;

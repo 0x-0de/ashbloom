@@ -1,4 +1,5 @@
 const std = @import("std");
+const root = @import("../root.zig");
 
 const glfw = @import("glfw");
 const vk = @import("vulkan");
@@ -11,67 +12,104 @@ const vkui = @import("../utils/vkui.zig");
 const Container = vkui.Container;
 const ContainerInputData = vkui.ContainerInputData;
 
+pub const WindowBuffer = struct
+{
+    window: *Window,
+
+    text_buffer_cap: u16 = 0,
+    text_buffer: [256]u32 = undefined,
+
+    key_buffer_cap: u16 = 0,
+    key_buffer: [256]u32 = undefined
+};
+
+pub var windows: std.ArrayList(WindowBuffer) = undefined;
+
 fn window_scroll_callback(win: *c_long, x: f64, y: f64) callconv(.c) void
 {
-    _ = win;
-
-    scroll_x += x;
-    scroll_y += y;
+    for(windows.items) |w|
+    {
+        const window = w.window;
+        if(window.glfw_handle == win)
+        {
+            window.scroll.x += x;
+            window.scroll.y += y;
+            break;
+        }
+    }
 }
-
-var window_text_buffer_cap: u16 = undefined;
-var window_text_buffer: [256]u32 = undefined;
-
-var window_key_buffer_cap: u16 = undefined;
-var window_key_buffer: [256]u32 = undefined;
 
 fn window_text_callback(win: *c_long, codepoint: c_uint) callconv(.c) void
 {
-    _ = win;
-
-    if(window_text_buffer_cap < 256)
+    for(windows.items) |*w|
     {
-        window_text_buffer[window_text_buffer_cap] = @intCast(codepoint);
-        window_text_buffer_cap += 1;
+        const window = w.window;
+        if(window.glfw_handle == win and w.text_buffer_cap < 256)
+        {
+            w.text_buffer[w.text_buffer_cap] = @intCast(codepoint);
+            w.text_buffer_cap += 1;
+            break;
+        }
     }
 }
 
 fn window_key_callback(win: *c_long, key: c_int, scancode: c_int, action: c_int, mods: c_int) callconv(.c) void
 {
-    _ = win;
-
     _ = scancode;
     _ = mods;
 
-    if(window_key_buffer_cap < 256)
+    for(windows.items) |*w|
     {
-        if(action == glfw.Press or action == glfw.Repeat)
+        const window = w.window;
+        if(window.glfw_handle == win and w.text_buffer_cap < 256 and (action == glfw.Press or action == glfw.Repeat))
         {
-            window_key_buffer[window_key_buffer_cap] = @intCast(key);
-            window_key_buffer_cap += 1;
+            w.key_buffer[w.key_buffer_cap] = @intCast(key);
+            w.key_buffer_cap += 1;
+            break;
         }
     }
+}
 
-    if(window_text_buffer_cap < 256)
-    {
-        if(key == glfw.KeyBackspace and (action == glfw.Press or action == glfw.Repeat))
-        {
-            window_text_buffer[window_text_buffer_cap] = 8; // Backspace ASCII code.
-            window_text_buffer_cap += 1;
-        }
-    }
+/// Deinitializes the window input manager. Called when ashbloom is deinitialized.
+pub fn deinit_manager(allocator: *const std.mem.Allocator) void
+{
+    windows.deinit(allocator.*);
+}
+
+/// Initializes the window input manager. Called when ashbloom is initialized.
+pub fn init_manager(allocator: *const std.mem.Allocator) !void
+{
+    windows = try .initCapacity(allocator.*, 0);
+}
+
+/// Adds a window to the input manager.
+pub fn add_window_to_input_manager(allocator: *const std.mem.Allocator, window: *Window) !void
+{
+    const entry = try windows.addOne(allocator.*);
+
+    entry.* = .{
+        .window = window,
+        .key_buffer = undefined,
+        .key_buffer_cap = 0,
+        .text_buffer = undefined,
+        .text_buffer_cap = 0
+    };
 }
 
 /// Contains information about a window. Currently, ashbloom primarily only supports 1 window, so certain input features will not work across multiple windows.
 pub const Window = struct
 {
-    /// Width of the window.
-    width: u32,
-    /// Height of the window.
-    height: u32,
-
     /// GLFW handle, used for calling GLFW functions like setInputMode.
     glfw_handle: *c_long,
+
+    /// Amount of scroll detected.
+    scroll: OffsetF64,
+
+    pub const OffsetF64 = struct
+    {
+        x: f64,
+        y: f64
+    };
 
     /// Destroys the window. Used in place of deinit-ing.
     pub fn destroy(self: Window) void
@@ -141,39 +179,42 @@ pub const Window = struct
         return glfw.getMouseButton(self.glfw_handle, button);
     }
 
-    /// Returns a ContainerInputData structure, used by a UI Container object to detect UI input events.
-    pub fn get_ui_container_input(self: Window) ContainerInputData
+    /// Returns the amount of scroll input this window has detected since the last call to `get_scroll`.
+    pub fn get_scroll(self: *Window) OffsetF64
     {
-        const cursor_pos = self.get_cursor_pos(true);
-        const mouse_buttons = self.get_all_mouse_buttons();
+        const scroll = self.scroll;
 
-        return .{
-            .cursor_pos = cursor_pos,
-            .scroll = .{
-                .x = @intFromFloat(scroll_x),
-                .y = @intFromFloat(scroll_y)
-            },
-            .mouse_buttons = mouse_buttons,
-            .text = if(window_text_buffer_cap == 0) null else window_text_buffer[0..window_text_buffer_cap],
-            .keys = if(window_key_buffer_cap == 0) null else window_key_buffer[0..window_key_buffer_cap]
-        };
+        self.scroll.x = 0;
+        self.scroll.y = 0;
+
+        return scroll;
+    }
+
+    /// Returns the amount of text input this window has detected since the last call to `get_text`, up to the cap (256 characters).
+    pub fn get_text(self: *Window, allocator: *const std.mem.Allocator) ![]u32
+    {
+        for(0..windows.items.len) |i|
+        {
+            if(windows.items[i].window.glfw_handle == self.glfw_handle)
+            {
+                if(windows.items[i].text_buffer_cap != 0)
+                {
+                    const characters = try allocator.alloc(u32, windows.items[i].text_buffer_cap);
+                    windows.items[i].text_buffer_cap = 0;
+
+                    @memcpy(characters, windows.items[i].text_buffer[0..characters.len]);
+                    return characters;
+                }
+                break;
+            }
+        }
+
+        return &.{};
     }
 
     /// Initializes the window.
     pub fn init(width: u32, height: u32, title: [*:0]const u8) !Window
     {
-        window_text_buffer_cap = 0;
-        for(0..256) |i|
-        {
-            window_text_buffer[i] = 0;
-        }
-
-        window_key_buffer_cap = 0;
-        for(0..256) |i|
-        {
-            window_key_buffer[i] = 0;
-        }
-
         const w: c_int = @intCast(width);
         const h: c_int = @intCast(height);
 
@@ -184,20 +225,12 @@ pub const Window = struct
         _ = glfw.setCharCallback(window_handle, window_text_callback);
 
         return .{
-            .width = width,
-            .height = height,
-            .glfw_handle = window_handle
+            .glfw_handle = window_handle,
+            .scroll = .{
+                .x = 0,
+                .y = 0
+            }
         };
-    }
-
-    /// Resets all input values. Must be called at least once before or after a UI update events call in a draw loop.
-    pub fn reset_input_values() void
-    {
-        scroll_x = 0;
-        scroll_y = 0;
-
-        window_text_buffer_cap = 0;
-        window_key_buffer_cap = 0;
     }
 
     /// Returns true if the window should close. Usually used as the condition for a game, application, or draw loop.

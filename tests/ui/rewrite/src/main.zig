@@ -105,21 +105,20 @@ pub fn main() !void
     allocator = dba.allocator();
 
     try ash.init(&allocator);
-    defer ash.deinit();
+    defer ash.deinit(&allocator);
 
     glfw.windowHint(glfw.ClientAPI, glfw.NoAPI);
 
     window = try .init(1280, 720, "UI rewrite test");
     defer window.destroy();
 
+    try ash.rendering.window.add_window_to_input_manager(&allocator, &window);
+
     try init_vk_interfaces();
     defer deinit_vk_interfaces();
 
     var swapchain = try ash.rendering.Swapchain.init(&window, &vk_interface, &vk_allocator, vk_interface.surfaces.items[0], vk_command_pool, 1);
     defer swapchain.deinit(true);
-
-    try ash.ui.core.init();
-    defer ash.ui.core.deinit();
 
     app_ui_container = try ui.Container.init(&vk_interface, &vk_allocator, &window);
     defer app_ui_container.deinit();
@@ -282,7 +281,7 @@ pub fn main() !void
 
     const text_quad_e = try text_quad.new_element(&allocator);
 
-    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello there, this is a really long string to test and see if this line wraps around or not.");
+    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello\nthere, this is a really long string to test and see if this line wraps around or not.");
     const text: basic_text.Text = .{
         .enabled = true,
         .font = &font,

@@ -1,6 +1,6 @@
 //! Handles loading fonts and font characters.
-
 const std = @import("std");
+const root = @import("../root.zig");
 
 const images = @import("image_utils.zig");
 const ui = @import("vkui.zig");
@@ -15,8 +15,6 @@ const TextureAtlas2D = images.TextureAtlas2D;
 
 pub const FontError = error
 {
-    /// Ashbloom's UI is uninititalized (remember to call ash.ui.init()).
-    UIisUninitialized,
     /// Failure to load a font file.
     FailedToLoadFont,
     /// Failure to load a character into a font.
@@ -129,8 +127,6 @@ pub const Font = struct
     /// Initializes the font class. If `atlas` is null, it will need to be set before `request` is called.
     pub fn init(interface: *VkInterface, vk_allocator: *VulkanAllocator, path: []const u8, atlas: ?*TextureAtlas2D) !Font
     {
-        if(!ui.initialized) return FontError.UIisUninitialized;
-
         var font: Font = .{
             .interface = interface,
             .vk_allocator = vk_allocator,
@@ -149,7 +145,7 @@ pub const Font = struct
 
         c_path_slc[path.len] = 0;
 
-        if(freetype.FT_New_Face(ui.ft, @as([*:0]const u8, @ptrCast(c_path_slc.ptr)), 0, &font.typeface) != 0)
+        if(freetype.FT_New_Face(root.ft, @as([*:0]const u8, @ptrCast(c_path_slc.ptr)), 0, &font.typeface) != 0)
         {
             return FontError.FailedToLoadFont;
         }

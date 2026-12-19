@@ -37,10 +37,10 @@ pub const ELEMENT_SIZE =
     4 * @sizeOf(f32)   // coords
 ;
 
-pub fn default_scroll_input(element_input: Container.ElementInput, container_input: ContainerInputData, target_offset: *Vec(f32, 2)) void
+pub fn default_scroll_input(element_input: Container.ElementInput, cursor_pos: vk.Offset2D, scroll: Window.OffsetF64, target_offset: *Vec(f32, 2)) void
 {
-    const cursor_x: f32 = @floatFromInt(container_input.cursor_pos.x);
-    const cursor_y: f32 = @floatFromInt(container_input.cursor_pos.y);
+    const cursor_x: f32 = @floatFromInt(cursor_pos.x);
+    const cursor_y: f32 = @floatFromInt(cursor_pos.y);
 
     const slice_min_x = element_input.interface.draw_bounds.slice.position.data[0];
     const slice_min_y = element_input.interface.draw_bounds.slice.position.data[1];
@@ -52,10 +52,10 @@ pub fn default_scroll_input(element_input: Container.ElementInput, container_inp
 
     if(cursor_within_slice)
     {
-        if(element_input.interface.scroll_space != null and container_input.scroll.x != 0)
+        if(element_input.interface.scroll_space != null and scroll.x != 0)
         {
             const limit = element_input.interface.draw_bounds.bounds.scale.data[0] - element_input.interface.draw_bounds.slice.scale.data[0];
-            target_offset.data[0] += @as(f32, @floatFromInt(container_input.scroll.x * 50));
+            target_offset.data[0] += @as(f32, @floatCast(scroll.x * 50));
             if(target_offset.data[0] < 0)
             {
                 target_offset.data[0] = 0;
@@ -66,10 +66,10 @@ pub fn default_scroll_input(element_input: Container.ElementInput, container_inp
             }
         }
 
-        if(element_input.interface.scroll_space != null and container_input.scroll.y != 0)
+        if(element_input.interface.scroll_space != null and scroll.y != 0)
         {
             const limit = element_input.interface.draw_bounds.bounds.scale.data[1] - element_input.interface.draw_bounds.slice.scale.data[1];
-            target_offset.data[1] += @as(f32, @floatFromInt(container_input.scroll.y * 50));
+            target_offset.data[1] += @as(f32, @floatCast(scroll.y * 50));
             if(target_offset.data[1] < 0)
             {
                 target_offset.data[1] = 0;
@@ -154,9 +154,7 @@ pub const Quad = struct
             if(input.interface.scroll_space != null)
             {
                 const self: *QuadElement = @ptrCast(@alignCast(context));
-
-                const container_input = input.window.get_ui_container_input();
-                default_scroll_input(input, container_input, &self.scroll_target_offset);
+                default_scroll_input(input, input.window.get_cursor_pos(true), input.window.get_scroll(), &self.scroll_target_offset);
             }
 
             return .{};
@@ -256,9 +254,7 @@ pub const Image = struct
             if(input.interface.scroll_space != null)
             {
                 const self: *ImageElement = @ptrCast(@alignCast(context));
-
-                const container_input = input.window.get_ui_container_input();
-                default_scroll_input(input, container_input, &self.scroll_target_offset);
+                default_scroll_input(input, input.window.get_cursor_pos(true), input.window.get_scroll(), &self.scroll_target_offset);
             }
 
             return .{};

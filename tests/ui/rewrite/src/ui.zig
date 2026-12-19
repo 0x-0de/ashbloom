@@ -198,6 +198,13 @@ pub const Element = struct
         return self.vtable.fn_get_vb_data(self.context.?, self, allocator);
     }
 
+    /// Adds an element to this element at a specific index in the children list, making it one of this element's children.
+    pub fn insert(self: *Element, allocator: *const std.mem.Allocator, index: usize, element: *Element) !void
+    {
+        element.parent = self;
+        try self.children.insert(allocator.*, index, element);
+    }
+
     pub fn point_is_within_element(self: *Element, point: Vec(f32, 2)) bool
     {
         const bounds = self.draw_bounds;
@@ -268,7 +275,6 @@ pub const Element = struct
             @panic("[ASH|UI|ERR] Ran out of memory during element tick!");
         };
 
-        ash.rendering.Window.reset_input_values();
         return output;
     }
 
