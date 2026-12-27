@@ -112,7 +112,9 @@ pub const Text = struct
 
             for(0..characters.len) |i|
             {
-                const next_character = try self.font.request(characters[i], self.text_size);
+                const ch = if(characters[i] == '\n') ' ' else characters[i];
+
+                const next_character = try self.font.request(ch, self.text_size);
                 const sa = next_character.suballocation;
 
                 ch_data[index + i] = .{
@@ -308,14 +310,21 @@ pub const Text = struct
 
             self.update_text_selection(input);
 
+            const text = input.window.get_text(input.allocator) catch {
+                @panic("Failed to allocate memory to get window input text.");
+            };
+            defer input.allocator.free(text);
+
             if(self.selection_start != null and self.selection_end != null)
             {
+                // The text is selected.
                 var detected_input = false;
                 if(self.selection_start == self.selection_end)
                 {
-                    // Cursor.
+                    // Cursor, not highlight.
                     if(input.window.get_key(glfw.KeyBackspace) == glfw.Press and self.selection_start.? != 0)
                     {
+                        // Backspace, remove character before cursor.
                         if(self.input_timer == 0 or self.input_timer >= 0.5)
                         {
                             self.remove_characters(input, self.selection_start.? - 1, 1) catch {
@@ -330,8 +339,28 @@ pub const Text = struct
 
                         self.input_timer += 1.0 / 60.0;
                     }
+                    else if(input.window.get_key(glfw.KeyEnter) == glfw.Press and self.selection_start.? != 0)
+                    {
+                        // Insert newline at cursor.
+                        var newline: [1]u32 = .{'\n'};
+
+                        if(self.input_timer == 0 or self.input_timer >= 0.5)
+                        {
+                            self.insert_characters(input, self.selection_start.?, &newline) catch {
+                                @panic("Failed to allocate memory when inserting characters into text.");
+                            };
+
+                            self.selection_start.? += 1;
+                            self.selection_end.? += 1;
+
+                            detected_input = true;
+                        }
+
+                        self.input_timer += 1.0 / 60.0;
+                    }
                     else if(input.window.get_key(glfw.KeyLeft) == glfw.Press and self.selection_start.? != 0)
                     {
+                        // Move cursor left.
                         if(self.input_timer == 0 or self.input_timer >= 0.5)
                         {
                             self.selection_start.? -%= 1;
@@ -350,6 +379,7 @@ pub const Text = struct
                     }
                     else if(input.window.get_key(glfw.KeyRight) == glfw.Press)
                     {
+                        // Move cursor right.
                         if(self.input_timer == 0 or self.input_timer >= 0.5)
                         {
                             self.selection_start.? += 1;
@@ -366,41 +396,107 @@ pub const Text = struct
 
                         self.input_timer += 1.0 / 60.0;
                     }
-                    else
+                    else if(text.len > 0)
                     {
-                        const text = input.window.get_text(input.allocator) catch {
-                            @panic("Failed to allocate memory to get window input text.");
+                        self.insert_characters(input, self.selection_start.?, text) catch {
+                            @panic("Failed to allocate memory when inserting characters into text.");
                         };
-                        defer input.allocator.free(text);
 
-                        if(text.len > 0)
+                        self.selection_start.? += text.len;
+                        self.selection_end.? += text.len;
+
+                        detected_input = true;
+                    }
+                }
+                else
+                {
+                    // Highlight, not cursor.
+                    if(input.window.get_key(glfw.KeyBackspace) == glfw.Press)
+                    {
+                        // Remove selection.
+                        const min_val = @min(self.selection_start.?, self.selection_end.?);
+                        const max_val = @max(self.selection_start.?, self.selection_end.?);
+
+                        const length = max_val - min_val;
+
+                        self.remove_characters(input, min_val, length) catch {
+                            @panic("Failed to allocate memory during text removal.");
+                        };
+
+                        self.selection_start = null;
+                        self.selection_end = null;
+
+                        detected_input = true;
+                    }
+                    else if(input.window.get_key(glfw.KeyEnter) == glfw.Press)
+                    {
+                        const min_val = @min(self.selection_start.?, self.selection_end.?);
+                        const max_val = @max(self.selection_start.?, self.selection_end.?);
+
+                        const length = max_val - min_val;
+
+                        self.remove_characters(input, min_val, length) catch {
+                            @panic("Failed to allocate memory during text removal.");
+                        };
+
+                        // Replace selection with newline.
+                        var newline: [1]u32 = .{'\n'};
+
+                        if(self.input_timer == 0 or self.input_timer >= 0.5)
                         {
-                            self.insert_characters(input, self.selection_start.?, text) catch {
+                            self.insert_characters(input, min_val, &newline) catch {
                                 @panic("Failed to allocate memory when inserting characters into text.");
                             };
 
-                            self.selection_start.? += text.len;
-                            self.selection_end.? += text.len;
+                            self.selection_start.? += 1;
+                            self.selection_end.? += 1;
 
                             detected_input = true;
                         }
+
+                        self.input_timer += 1.0 / 60.0;
                     }
-                }
-                else if(input.window.get_key(glfw.KeyBackspace) == glfw.Press)
-                {
-                    const min_val = @min(self.selection_start.?, self.selection_end.?);
-                    const max_val = @max(self.selection_start.?, self.selection_end.?);
+                    else if(input.window.get_key(glfw.KeyLeft) == glfw.Press)
+                    {
+                        // Set cursor position to start of selection.
+                        const min_val = @min(self.selection_start.?, self.selection_end.?);
 
-                    const length = max_val - min_val;
+                        self.selection_start.? = min_val;
+                        self.selection_end.? = min_val;
 
-                    self.remove_characters(input, min_val, length) catch {
-                        @panic("Failed to allocate memory during text removal.");
-                    };
+                        detected_input = true;
+                    }
+                    else if(input.window.get_key(glfw.KeyRight) == glfw.Press)
+                    {
+                        // Set cursor position to end of selection.
+                        const max_val = @max(self.selection_start.?, self.selection_end.?);
 
-                    self.selection_start = null;
-                    self.selection_end = null;
+                        self.selection_start.? = max_val;
+                        self.selection_end.? = max_val;
 
-                    detected_input = true;
+                        detected_input = true;
+                    }
+                    else if(text.len > 0)
+                    {
+                        // Some other key input detected - check text input.
+                        const min_val = @min(self.selection_start.?, self.selection_end.?);
+                        const max_val = @max(self.selection_start.?, self.selection_end.?);
+
+                        const length = max_val - min_val;
+
+                        self.remove_characters(input, min_val, length) catch {
+                            @panic("Failed to allocate memory during text removal.");
+                        };
+
+                        self.insert_characters(input, min_val, text) catch {
+                            @panic("Failed to allocate memory when inserting characters into text.");
+                        };
+
+                        self.selection_start.? = min_val + text.len;
+                        self.selection_end.? = min_val + text.len;
+
+                        detected_input = true;
+                    }
                 }
 
                 if(detected_input)
@@ -410,7 +506,8 @@ pub const Text = struct
                 }
             }
 
-            if(input.window.get_key(glfw.KeyBackspace) == glfw.Release and input.window.get_key(glfw.KeyLeft) == glfw.Release and input.window.get_key(glfw.KeyRight) == glfw.Release)
+            if(input.window.get_key(glfw.KeyBackspace) == glfw.Release and input.window.get_key(glfw.KeyLeft) == glfw.Release and input.window.get_key(glfw.KeyRight) == glfw.Release
+            and input.window.get_key(glfw.KeyEnter) == glfw.Release)
             {
                 self.input_timer = 0;
             }
