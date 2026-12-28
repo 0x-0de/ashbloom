@@ -24,9 +24,9 @@ pub const ELEMENT_SIZE =
 pub const Text = struct
 {
     enabled: bool,
-    font: *ash.ui.Font,
+    fonts: []const *ash.ui.Font,
     text: std.ArrayList(u32),
-    text_size: u32,
+    default_text_size: u32,
 
     pub const CharacterData = struct
     {
@@ -38,14 +38,28 @@ pub const Text = struct
         offset_y: f32
     };
 
+    pub const FeedData = struct
+    {
+        type: FeedDataType,
+        index: usize,
+        value: usize,
+
+        pub const FeedDataType = enum
+        {
+            Font,
+            Size
+        };
+    };
+
     pub const TextElement = struct
     {
         enabled: bool,
-        font: *ash.ui.Font,
+        fonts: []const *ash.ui.Font,
         text: []u32,
-        ch_data: []CharacterData,
 
-        text_size: u32,
+        ch_data: []CharacterData,
+        feed_data: []FeedData,
+
         parent_size: Vec(f32, 2),
 
         selection_start: ?usize,
@@ -62,6 +76,7 @@ pub const Text = struct
 
             allocator.free(self.text);
             allocator.free(self.ch_data);
+            allocator.free(self.feed_data);
             allocator.destroy(self);
         }
 
@@ -70,6 +85,19 @@ pub const Text = struct
             return .{
                 .scale = .init(.{1, 1})
             };
+        }
+
+        fn get_font_at(self: *TextElement, index: usize) usize
+        {
+            var font: usize = 0;
+
+            for(0..self.feed_data.len) |i|
+            {
+                if(self.feed_data[i].index > index) return font;
+                if(self.feed_data[i].type == .Font) font = self.feed_data[i].value;
+            }
+
+            return font;
         }
 
         pub fn get_vb_data(context: *anyopaque, e: *Element, allocator: *const std.mem.Allocator) !?[]u8
@@ -98,6 +126,19 @@ pub const Text = struct
             return buffer;
         }
 
+        fn get_size_at(self: *TextElement, index: usize) u32
+        {
+            var size: u32 = 0;
+
+            for(0..self.feed_data.len) |i|
+            {
+                if(self.feed_data[i].index > index) return size;
+                if(self.feed_data[i].type == .Size) size = @truncate(self.feed_data[i].value);
+            }
+
+            return size;
+        }
+
         pub fn insert_characters(self: *TextElement, input: Container.ElementInput, index: usize, characters: []u32) !void
         {
             const text = try input.allocator.alloc(u32, self.text.len + characters.len);
@@ -110,17 +151,30 @@ pub const Text = struct
             @memcpy(ch_data[0..index], self.ch_data[0..index]);
             @memcpy(ch_data[index + characters.len..], self.ch_data[index..]);
 
+            for(self.feed_data) |*f|
+            {
+                if(f.index > index)
+                {
+                    f.index += characters.len;
+                }
+            }
+
             for(0..characters.len) |i|
             {
                 const ch = if(characters[i] == '\n') ' ' else characters[i];
 
-                const next_character = try self.font.request(ch, self.text_size);
+                const fi = self.get_font_at(index);
+                const si = self.get_size_at(index);
+
+                ash.print_stdout("{d}, {d}\n", .{fi, si});
+
+                const next_character = try self.fonts[fi].request(ch, si);
                 const sa = next_character.suballocation;
 
                 ch_data[index + i] = .{
                     .x = undefined,
                     .y = undefined,
-                    .size = @floatFromInt(self.text_size),
+                    .size = @floatFromInt(si),
                     .advance = @floatFromInt(next_character.advance),
                     .offset_x = @floatFromInt(next_character.bearing_x),
                     .offset_y = @as(f32, sa.scl_y * ui.Container.ATLAS_IMAGE_SIZE) - @as(f32, @floatFromInt(next_character.bearing_y))
@@ -130,7 +184,7 @@ pub const Text = struct
                     .enabled = true,
                     .color = .init(.{1, 1, 1, 0}),
                     .placement = .{
-                        .extension = .init(.{ch_data[index + i].advance, @floatFromInt(self.text_size)})
+                        .extension = .init(.{ch_data[index + i].advance, @floatFromInt(si)})
                     }
                 };
 
@@ -459,22 +513,32 @@ pub const Text = struct
                     else if(input.window.get_key(glfw.KeyLeft) == glfw.Press)
                     {
                         // Set cursor position to start of selection.
-                        const min_val = @min(self.selection_start.?, self.selection_end.?);
+                        if(self.input_timer == 0 or self.input_timer >= 0.5)
+                        {
+                            const min_val = @min(self.selection_start.?, self.selection_end.?);
 
-                        self.selection_start.? = min_val;
-                        self.selection_end.? = min_val;
+                            self.selection_start.? = min_val;
+                            self.selection_end.? = min_val;
 
-                        detected_input = true;
+                            detected_input = true;
+                        }
+
+                        self.input_timer += 1.0 / 60.0;
                     }
                     else if(input.window.get_key(glfw.KeyRight) == glfw.Press)
                     {
                         // Set cursor position to end of selection.
-                        const max_val = @max(self.selection_start.?, self.selection_end.?);
+                        if(self.input_timer == 0 or self.input_timer >= 0.5)
+                        {
+                            const max_val = @max(self.selection_start.?, self.selection_end.?);
 
-                        self.selection_start.? = max_val;
-                        self.selection_end.? = max_val;
+                            self.selection_start.? = max_val;
+                            self.selection_end.? = max_val;
 
-                        detected_input = true;
+                            detected_input = true;
+                        }
+
+                        self.input_timer += 1.0 / 60.0;
                     }
                     else if(text.len > 0)
                     {
@@ -595,20 +659,151 @@ pub const Text = struct
         }
     };
 
+    fn get_font_at(feed_data: []FeedData, index: usize) usize
+    {
+        var font: usize = 0;
+
+        for(0..feed_data.len) |i|
+        {
+            if(feed_data[i].index > index) return font;
+            if(feed_data[i].type == .Font) font = feed_data[i].value;
+        }
+
+        return font;
+    }
+
+    pub fn get_feed_data(self: Text, allocator: *const std.mem.Allocator) ![]FeedData
+    {
+        var tags: std.ArrayList(FeedData) = try .initCapacity(allocator.*, 0);
+        defer tags.deinit(allocator.*);
+
+        const set_size: FeedData = .{
+            .type = .Size,
+            .index = 0,
+            .value = self.default_text_size
+        };
+
+        try tags.append(allocator.*, set_size);
+
+        var i: usize = 0;
+        var tag_offset: usize = 0;
+        while(i < self.text.items.len) : (i += 1)
+        {
+            const c = self.text.items[i];
+            if(c == 1) // Tag signifier
+            {
+                for(i + 1..self.text.items.len) |j|
+                {
+                    if(self.text.items[j] == 1)
+                    {
+                        ash.print_stdout("Length: {d}\n", .{j - (i + 1)});
+                        const length = j - (i + 1);
+                        var tag = try self.identify_tag(allocator, i + 1, length);
+                        if(tag != null)
+                        {
+                            tag.?.index -= tag_offset;
+                            try tags.append(allocator.*, tag.?);
+                        }
+                        i = j;
+                        tag_offset += length + 2;
+                        break;
+                    }
+                }
+            }
+        }
+
+        const tags_b = try allocator.alloc(FeedData, tags.items.len);
+        @memcpy(tags_b, tags.items);
+        return tags_b;
+    }
+
+    pub fn get_plain_text(self: Text, allocator: *const std.mem.Allocator) ![]u32
+    {
+        var text: std.ArrayList(u32) = try .initCapacity(allocator.*, self.text.items.len);
+        defer text.deinit(allocator.*);
+
+        var read_mode = false;
+
+        for(self.text.items) |c|
+        {
+            if(c == 1) // Tag signifier
+            {
+                read_mode = !read_mode;
+                if(!read_mode) continue; // Skips tag end, prevents it from being added to text.
+            }
+
+            if(!read_mode)
+            {
+                text.appendAssumeCapacity(c);
+            }
+        }
+
+        const text_b = try allocator.alloc(u32, text.items.len);
+        @memcpy(text_b, text.items);
+        return text_b;
+    }
+
+    fn get_size_at(feed_data: []FeedData, index: usize) u32
+    {
+        var size: u32 = 0;
+
+        for(0..feed_data.len) |i|
+        {
+            if(feed_data[i].index > index) return size;
+            if(feed_data[i].type == .Size) size = @truncate(feed_data[i].value);
+        }
+
+        return size;
+    }
+
+    fn identify_tag(self: Text, allocator: *const std.mem.Allocator, start: usize, length: usize) !?FeedData
+    {
+        if(length == 0) return null;
+
+        const u8_buf = try allocator.alloc(u8, length - 1);
+        defer allocator.free(u8_buf);
+
+        for(0..length - 1) |i|
+        {
+            u8_buf[i] = @truncate(self.text.items[start + i + 1]);
+        }
+
+        ash.print_stdout("STR: {s}\n", .{u8_buf});
+
+        switch(self.text.items[start])
+        {
+            's' => {
+                return .{
+                    .type = .Size,
+                    .index = start - 1,
+                    .value = try std.fmt.parseInt(usize, u8_buf, 10)
+                };
+            },
+            'f' => {
+                return .{
+                    .type = .Font,
+                    .index = start - 1,
+                    .value = try std.fmt.parseInt(usize, u8_buf, 10)
+                };
+            },
+            else => { return null; }
+        }
+    }
+
     pub fn new_element(self: Text, allocator: *const std.mem.Allocator) !*Element
     {
-        const text = try allocator.alloc(u32, self.text.items.len);
-        @memcpy(text, self.text.items);
+        const fd = try self.get_feed_data(allocator);
+        const text = try self.get_plain_text(allocator);
 
         const ch_data = try allocator.alloc(CharacterData, text.len);
 
         var context = try allocator.create(TextElement);
         context.* = .{
             .enabled = self.enabled,
-            .font = self.font,
+            .fonts = self.fonts,
             .text = text,
-            .text_size = self.text_size,
             .ch_data = ch_data,
+            .feed_data = fd,
             .parent_size = .init(.{0, 0}),
             .selection_start = null,
             .selection_end = null,
@@ -637,13 +832,18 @@ pub const Text = struct
         {
             const code: u32 = if(c == '\n') ' ' else c;
 
-            const next_character = try self.font.request(code, self.text_size);
+            const fi = Text.get_font_at(fd, i);
+            const si = Text.get_size_at(fd, i);
+
+            ash.print_stdout("{d}: {d}, {d}\n", .{i, fi, si});
+
+            const next_character = try self.fonts[fi].request(code, si);
             const sa = next_character.suballocation;
 
             context.ch_data[i] = .{
                 .x = undefined,
                 .y = undefined,
-                .size = @floatFromInt(self.text_size),
+                .size = @floatFromInt(si),
                 .advance = @floatFromInt(next_character.advance),
                 .offset_x = @floatFromInt(next_character.bearing_x),
                 .offset_y = @as(f32, sa.scl_y * ui.Container.ATLAS_IMAGE_SIZE) - @as(f32, @floatFromInt(next_character.bearing_y))
@@ -653,7 +853,7 @@ pub const Text = struct
                 .enabled = true,
                 .color = .init(.{1, 1, 1, 0}),
                 .placement = .{
-                    .extension = .init(.{context.ch_data[i].advance, @floatFromInt(self.text_size)})
+                    .extension = .init(.{context.ch_data[i].advance, @floatFromInt(si)})
                 }
             };
 
@@ -677,7 +877,7 @@ pub const Text = struct
             .enabled = true,
             .color = .init(.{1, 1, 1, 0}),
             .placement = .{
-                .extension = .init(.{3, @floatFromInt(self.text_size)})
+                .extension = .init(.{3, @floatFromInt(fd[0].value)})
             }
         };
 

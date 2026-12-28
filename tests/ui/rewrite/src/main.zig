@@ -128,13 +128,18 @@ pub fn main() !void
     app_ui_container.draw_resources = container_resources;
 
     const system_fonts = try ash.utils.misc.enumerate_system_fonts(&allocator);
-    const selected_font_entry = try ash.utils.misc.search_font_entries(system_fonts, &.{"bahnschrift", "arial"});
+    const selected_font_entry_1 = try ash.utils.misc.search_font_entries(system_fonts, &.{"Carlito-Regular", "arial"});
+    const selected_font_entry_2 = try ash.utils.misc.search_font_entries(system_fonts, &.{"Carlito-Bold", "arial"});
 
-    var font: ash.ui.Font = try .init(&vk_interface, &vk_allocator, selected_font_entry.path, &app_ui_container.atlas);
-    defer font.deinit();
+    var font_1: ash.ui.Font = try .init(&vk_interface, &vk_allocator, selected_font_entry_1.path, &app_ui_container.atlas);
+    defer font_1.deinit();
+
+    var font_2: ash.ui.Font = try .init(&vk_interface, &vk_allocator, selected_font_entry_2.path, &app_ui_container.atlas);
+    defer font_2.deinit();
 
     for(0..system_fonts.len) |i|
     {
+        // ash.print_stdout("{s}\n", .{system_fonts[i].name});
         system_fonts[i].deinit(&allocator);
     }
     allocator.free(system_fonts);
@@ -281,12 +286,16 @@ pub fn main() !void
 
     const text_quad_e = try text_quad.new_element(&allocator);
 
-    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello\nthere, this is a really long string to test and see if this line wraps around or not.");
+    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello\nthere, this is a f1reallyf0 long string to test and see if this line wraps around or not.");
+    try unicode.insert(allocator, 38, 1);
+    try unicode.insert(allocator, 36, 1);
+    try unicode.insert(allocator, 30, 1);
+    try unicode.insert(allocator, 28, 1);
     const text: basic_text.Text = .{
         .enabled = true,
-        .font = &font,
+        .fonts = &.{&font_1, &font_2},
         .text = unicode,
-        .text_size = 30
+        .default_text_size = 30
     };
 
     const text_e = try text.new_element(&allocator);
