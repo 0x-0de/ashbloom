@@ -286,20 +286,16 @@ pub fn main() !void
 
     const text_quad_e = try text_quad.new_element(&allocator);
 
-    var unicode = try basic_text.Text.str_to_unicode(&allocator, "Well hello\nthere, this is a f1reallyf0 long string to test and see if this line wraps around or not.");
-    try unicode.insert(allocator, 38, 1);
-    try unicode.insert(allocator, 36, 1);
-    try unicode.insert(allocator, 30, 1);
-    try unicode.insert(allocator, 28, 1);
-    const text: basic_text.Text = .{
+    var text = try basic_text.Text.from_u8(&allocator, "These are /?f1/some lines/?f0/.\nI'm typing more lines as we speak.", 20);
+    const text_ui: basic_text.UIText = .{
         .enabled = true,
         .fonts = &.{&font_1, &font_2},
-        .text = unicode,
+        .text = text,
         .default_text_size = 30
     };
 
-    const text_e = try text.new_element(&allocator);
-    unicode.deinit(allocator);
+    const text_e = try text_ui.new_element(&allocator);
+    text.deinit(&allocator);
 
     try text_quad_e.add(&allocator, text_e);
 

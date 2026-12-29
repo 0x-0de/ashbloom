@@ -17,7 +17,7 @@ pub const WindowBuffer = struct
     window: *Window,
 
     text_buffer_cap: u16 = 0,
-    text_buffer: [256]u32 = undefined,
+    text_buffer: [256]u21 = undefined,
 
     key_buffer_cap: u16 = 0,
     key_buffer: [256]u32 = undefined
@@ -191,7 +191,7 @@ pub const Window = struct
     }
 
     /// Returns the amount of text input this window has detected since the last call to `get_text`, up to the cap (256 characters).
-    pub fn get_text(self: *Window, allocator: *const std.mem.Allocator) ![]u32
+    pub fn get_text(self: *Window, allocator: *const std.mem.Allocator) ![]u21
     {
         for(0..windows.items.len) |i|
         {
@@ -199,7 +199,7 @@ pub const Window = struct
             {
                 if(windows.items[i].text_buffer_cap != 0)
                 {
-                    const characters = try allocator.alloc(u32, windows.items[i].text_buffer_cap);
+                    const characters = try allocator.alloc(u21, windows.items[i].text_buffer_cap);
                     windows.items[i].text_buffer_cap = 0;
 
                     @memcpy(characters, windows.items[i].text_buffer[0..characters.len]);
