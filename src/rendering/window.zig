@@ -61,7 +61,7 @@ fn window_key_callback(win: *c_long, key: c_int, scancode: c_int, action: c_int,
     for(windows.items) |*w|
     {
         const window = w.window;
-        if(window.glfw_handle == win and w.text_buffer_cap < 256 and (action == glfw.Press or action == glfw.Repeat))
+        if(window.glfw_handle == win and w.key_buffer_cap < 256 and (action == glfw.Press or action == glfw.Repeat))
         {
             w.key_buffer[w.key_buffer_cap] = @intCast(key);
             w.key_buffer_cap += 1;

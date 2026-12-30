@@ -107,23 +107,17 @@ pub const Text = struct
                     }
                 }
 
-                ash.print_stdout("Index: {d}\n", .{i});
-                ash.print_stdout("Length: {d}\n", .{tag_length});
-
                 if(!found_tag_end) return TextError.TagDoesntEnd;
 
                 const tag_header_index = i + 2;
                 if(tag_length >= 3)
                 {
-                    ash.print_stdout("Header: {c}\n", .{str[tag_header_index]});
                     switch(str[tag_header_index])
                     {
                         'f' => {
                             // Font change.
                             const num_s = str[tag_header_index + 1..i + tag_length - 1];
                             const font = std.fmt.parseInt(usize, num_s, 10) catch return TextError.InvalidTagData;
-
-                            ash.print_stdout("Font shift: {d}\n", .{font});
 
                             try feeds.append(allocator.*, .{
                                 .type = .Font,
@@ -315,8 +309,6 @@ pub const UIText = struct
                 const fi = self.get_font_at(index);
                 const si = self.get_size_at(index);
 
-                ash.print_stdout("{d}, {d}\n", .{fi, si});
-
                 const next_character = try self.fonts[fi].request(ch, si);
                 const sa = next_character.suballocation;
 
@@ -363,6 +355,43 @@ pub const UIText = struct
         pub fn remove_characters(self: *TextElement, input: Container.ElementInput, start: usize, length: usize) !void
         {
             if(length == 0) return;
+
+            var current_feed_index: usize = 0;
+            for(0..self.text.feed.len) |_|
+            {
+                current_feed_index += 1;
+                if(current_feed_index == self.text.feed.len or self.text.feed[current_feed_index].index > start) break;
+            }
+
+            for(current_feed_index..self.text.feed.len) |i|
+            {
+                self.text.feed[i].index -|= length;
+                if(self.text.feed[i].index < start) self.text.feed[i].index = start;
+            }
+
+            var last_feed_at_start: ?usize = null;
+            for(current_feed_index..self.text.feed.len) |i|
+            {
+                if(self.text.feed[i].index == start)
+                {
+                    last_feed_at_start = i;
+                }
+            }
+
+            if(last_feed_at_start != null)
+            {
+                const num_to_remove = last_feed_at_start.? - current_feed_index;
+                if(num_to_remove > 0)
+                {
+                    const new_feed = try input.allocator.alloc(Text.FeedData, self.text.feed.len - num_to_remove);
+
+                    @memcpy(new_feed[0..current_feed_index], self.text.feed[0..current_feed_index]);
+                    @memcpy(new_feed[current_feed_index..], self.text.feed[current_feed_index + num_to_remove..]);
+
+                    input.allocator.free(self.text.feed);
+                    self.text.feed = new_feed;
+                }
+            }
 
             const new_len = self.ch_data.len - length;
 
@@ -874,8 +903,6 @@ pub const UIText = struct
 
             const fi = self.get_font_at(i);
             const si = self.get_size_at(i);
-
-            ash.print_stdout("{d}: {d}, {d}\n", .{i, fi, si});
 
             const next_character = try self.fonts[fi].request(code, si);
             const sa = next_character.suballocation;
