@@ -193,6 +193,7 @@ pub const UIText = struct
 
         text: Text,
         ch_data: []CharacterData,
+        default_text_size: u32,
 
         parent_size: Vec(f32, 2),
 
@@ -203,6 +204,7 @@ pub const UIText = struct
         press_toggle: bool,
 
         input_timer: f32,
+        cursor_timer: f32,
 
         pub const CharacterData = struct
         {
@@ -428,6 +430,7 @@ pub const UIText = struct
             var encountered_space = false;
 
             var text_index: usize = 0;
+            var max_size: f32 = 0;
 
             while(text_index < self.ch_data.len) : (text_index += 1)
             {
@@ -436,6 +439,8 @@ pub const UIText = struct
                 const ch = &self.ch_data[i];
                 ch.x = cur_x + ch.offset_x;
                 ch.y = cur_y - ch.offset_y;
+
+                if(ch.size > max_size) max_size = ch.size;
 
                 cur_x += ch.advance;
                 const proj_x = if(i == self.ch_data.len - 1) cur_x else cur_x + self.ch_data[i + 1].advance;
@@ -450,14 +455,21 @@ pub const UIText = struct
                     last_line_break = i;
                 }
 
-                if(scale.data[0] != 0 and (proj_x >= scale.data[0] or self.text.characters[i] == '\n'))
+                if(i == self.ch_data.len - 1 or (scale.data[0] != 0 and (proj_x >= scale.data[0] or self.text.characters[i] == '\n')))
                 {
                     cur_x = 0;
-                    cur_y -= ch.size;
-                    height += ch.size;
+                    cur_y -= max_size;
+                    height += max_size;
 
-                    text_index = if(last_line_break == line_start) text_index else last_line_break;
+                    for(line_start..i + 1) |j|
+                    {
+                        self.ch_data[j].y = cur_y - self.ch_data[j].offset_y;
+                    }
+
+                    text_index = if(last_line_break == line_start or i == self.ch_data.len - 1) text_index else last_line_break;
                     line_start = text_index;
+
+                    max_size = 0;
                 }
             }
 
@@ -506,23 +518,35 @@ pub const UIText = struct
 
             if(self.selection_start != null and self.selection_end != null)
             {
-                const ch_index = if(self.selection_start.? == self.ch_data.len) self.selection_start.? - 1 else self.selection_start.?;
-
-                const ch = interface.children.items[ch_index];
-                const e: *basic.Quad.QuadElement = @ptrCast(@alignCast(ch.context.?));
-
-                if(self.selection_start == self.selection_end)
+                if(self.ch_data.len == 0)
                 {
-                    // Show cursor.
-                    var end = e.placement.offset;
-                    end.data[0] += e.placement.extension.data[0];
+                    cursor_quad.placement.offset = .init(.{0, 0});
+                    cursor_quad.placement.extension.data[1] = @floatFromInt(self.default_text_size);
 
-                    cursor_quad.placement.offset = if(self.selection_start.? == self.ch_data.len) end else e.placement.offset;
-                    cursor_quad.color = .init(.{1, 1, 1, 1});
+                    cursor_quad.color = .init(.{1, 1, 1, if(self.cursor_timer >= 0.5) 0 else 1});
                 }
                 else
                 {
-                    cursor_quad.color = .init(.{1, 1, 1, 0});
+                    const ch_index = if(self.selection_start.? == self.ch_data.len) self.selection_start.? - 1 else self.selection_start.?;
+
+                    const ch = interface.children.items[ch_index];
+                    const e: *basic.Quad.QuadElement = @ptrCast(@alignCast(ch.context.?));
+
+                    if(self.selection_start == self.selection_end)
+                    {
+                        // Show cursor.
+                        var end = e.placement.offset;
+                        end.data[0] += e.placement.extension.data[0];
+
+                        cursor_quad.placement.offset = if(self.selection_start.? == self.ch_data.len) end else e.placement.offset;
+                        cursor_quad.placement.extension.data[1] = self.ch_data[ch_index].size;
+
+                        cursor_quad.color = .init(.{1, 1, 1, if(self.cursor_timer >= 0.5) 0 else 1});
+                    }
+                    else
+                    {
+                        cursor_quad.color = .init(.{1, 1, 1, 0});
+                    }
                 }
             }
             else
@@ -547,10 +571,10 @@ pub const UIText = struct
             };
             defer input.allocator.free(text);
 
+            var detected_input = false;
             if(self.selection_start != null and self.selection_end != null)
             {
                 // The text is selected.
-                var detected_input = false;
                 if(self.selection_start == self.selection_end)
                 {
                     // Cursor, not highlight.
@@ -748,13 +772,35 @@ pub const UIText = struct
                 }
             }
 
+            var cursor_blink = false;
+            if(self.selection_start != null and self.selection_start.? == self.selection_end.?)
+            {
+                const below_half = self.cursor_timer < 0.5;
+                self.cursor_timer += 1.0 / 60.0;
+                if(self.cursor_timer >= 1)
+                {
+                    self.cursor_timer -= 1;
+                    cursor_blink = true;
+                }
+                else if(self.cursor_timer >= 0.5 and below_half)
+                {
+                    cursor_blink = true;
+                }
+
+                if(detected_input)
+                {
+                    // detected_input will cause a refresh anyway, so it doesn't matter if we set cursor_blink here.
+                    self.cursor_timer = 0;
+                }
+            }
+
             if(input.window.get_key(glfw.KeyBackspace) == glfw.Release and input.window.get_key(glfw.KeyLeft) == glfw.Release and input.window.get_key(glfw.KeyRight) == glfw.Release
             and input.window.get_key(glfw.KeyEnter) == glfw.Release)
             {
                 self.input_timer = 0;
             }
 
-            if((parent_scale.data[0] != self.parent_size.data[0] or parent_scale.data[1] != self.parent_size.data[1]) or self.should_move_characters)
+            if((parent_scale.data[0] != self.parent_size.data[0] or parent_scale.data[1] != self.parent_size.data[1]) or self.should_move_characters or cursor_blink)
             {
                 self.reposition_glyphs(input.interface, parent_scale);
                 input.interface.set_refresh(true);
@@ -784,42 +830,69 @@ pub const UIText = struct
                 self.selection_end = null;
             }
 
-            if(lmb)
+            if(input.interface.point_is_within_element(.init(.{c_x, c_y})))
             {
-                var located_index: ?usize = null;
-
-                for(0..input.interface.children.items.len) |i|
+                if(lmb)
                 {
-                    const ce = input.interface.children.items[i];
+                    var located_index: ?usize = null;
+                    var min_distance: f32 = 9999999;
 
-                    if(ce.point_is_within_element(.init(.{c_x, c_y})))
+                    if(self.ch_data.len > 0)
                     {
-                        located_index = i;
-                        break;
-                    }
-                }
+                        for(0..input.interface.children.items.len) |i|
+                        {
+                            const ce = input.interface.children.items[i];
 
-                if(located_index == null)
-                {
-                    if(!self.press_toggle)
-                    {
-                        self.selection_start = null;
-                        self.selection_end = null;
-                    }
-                }
-                else
-                {
-                    if(!self.press_toggle)
-                    {
-                        self.selection_start = located_index.?;
-                        self.selection_end = self.selection_start;
+                            if(ce.point_is_within_element(.init(.{c_x, c_y})))
+                            {
+                                located_index = i;
+                                break;
+                            }
+                            else
+                            {
+                                const db = ce.draw_bounds.bounds;
+                                const ch_center: Vec(f32, 2) = .init(.{db.position.data[0] + db.scale.data[0] / 2, db.position.data[1] + db.scale.data[1]});
+
+                                const diff_x = ch_center.data[0] - c_x;
+                                const diff_y = ch_center.data[1] - c_y;
+
+                                const distance = std.math.sqrt(diff_x * diff_x + diff_y * diff_y);
+                                if(distance < min_distance)
+                                {
+                                    min_distance = distance;
+                                    located_index = i;
+                                }
+                            }
+                        }
                     }
                     else
                     {
-                        self.selection_end = located_index.?;
+                        located_index = 0;
+                    }
+
+                    if(located_index == null)
+                    {
+                        if(!self.press_toggle)
+                        {
+                            self.selection_start = null;
+                            self.selection_end = null;
+                        }
+                    }
+                    else
+                    {
+                        if(!self.press_toggle)
+                        {
+                            self.selection_start = located_index.?;
+                            self.selection_end = self.selection_start;
+                        }
+                        else
+                        {
+                            self.selection_end = located_index.?;
+                        }
                     }
                 }
             }
+
 
             if(lmb and !self.press_toggle)
             {
@@ -873,12 +946,14 @@ pub const UIText = struct
             .fonts = self.fonts,
             .text = try self.text.copy(allocator),
             .ch_data = ch_data,
+            .default_text_size = self.default_text_size,
             .parent_size = .init(.{0, 0}),
             .selection_start = null,
             .selection_end = null,
             .press_toggle = false,
             .should_move_characters = true,
-            .input_timer = 0
+            .input_timer = 0,
+            .cursor_timer = 0
         };
 
         var element = try allocator.create(Element);

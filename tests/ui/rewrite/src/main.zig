@@ -286,7 +286,7 @@ pub fn main() !void
 
     const text_quad_e = try text_quad.new_element(&allocator);
 
-    var text = try basic_text.Text.from_u8(&allocator, "These are /?f1/some lines/?f0/.\nI'm typing /?s50/more/?s20/ lines as we speak.", 20);
+    var text = try basic_text.Text.from_u8(&allocator, "These are /?f1/some lines/?f0/.\nI'm typing /?s40/more/?s20/ lines as we speak.\nWow, even more lines? You shouldn't have!", 20);
     const text_ui: basic_text.UIText = .{
         .enabled = true,
         .fonts = &.{&font_1, &font_2},
